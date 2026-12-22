@@ -238,7 +238,7 @@ def everything(path, conf, opt, store):
     if not (opt.named or opt.all or opt.scan or os.path.isfile(path)):
         opt.named = not ask(named, unnamed, conf)
     todo = [(p, True) for p in named] + [(p, False) for p in unnamed if not opt.named]
-    out = os.path.join(base, conf["output"])
+    out = os.path.abspath(os.path.join(base, conf["output"]))
     check = os.path.join(out, "_check")
     look_only = opt.scan or opt.dry_run
     if not look_only:
@@ -271,7 +271,7 @@ def everything(path, conf, opt, store):
 def main():
     conf, opt = files.settings(), options()
     path = os.path.abspath(opt.path or conf["captures"] or os.path.dirname(files.ROOT))
-    store = os.path.join(files.ROOT, conf["store"])
+    store = os.path.abspath(os.path.join(files.ROOT, conf["store"]))
     os.makedirs(store, exist_ok=True)
     print("Valorant 击杀高光自动剪辑（原画质，原片不会改动）\n")
     lock = files.only_one(os.path.join(store, "running.lock"))
