@@ -70,6 +70,25 @@ def encoder(size, dst, crf):
         stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=FLAGS)
 
 
+def pictures(path, size):
+    """自己存的小视频里的所有画面，一张一张给出来"""
+    import numpy as np
+    w, h = size
+    p = subprocess.Popen([exe(), "-hide_banner", "-nostdin", "-v", "error", "-threads", "2", "-i", path,
+                          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=FLAGS)
+    try:
+        while True:
+            buf = p.stdout.read(w * h * 3)
+            if len(buf) < w * h * 3:
+                return
+            yield np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+    finally:
+        p.stdout.close()
+        p.kill()
+        p.wait()
+
+
 def stream(args, size, on_frame, idle=40, total=900):
     """边解边收：每解出一张就调用 on_frame(时间, 图)。
     args 里的滤镜要以 showinfo 结尾并输出 rgb24。返回 (张数, 结束原因, 最后几行日志)。

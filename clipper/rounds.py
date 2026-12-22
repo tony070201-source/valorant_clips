@@ -7,22 +7,26 @@ import numpy as np
 
 def _blur(a, r):
     k = 2 * r + 1
-    p = np.pad(a, ((0, 0), (r, r), (r, r)), mode="edge")
-    c = np.cumsum(np.cumsum(np.pad(p, ((0, 0), (1, 0), (1, 0))), 1), 2)
-    return (c[:, k:, k:] - c[:, :-k, k:] - c[:, k:, :-k] + c[:, :-k, :-k]) / (k * k)
+    c = np.cumsum(np.cumsum(np.pad(np.pad(a, r, mode="edge"), ((1, 0), (1, 0))), 0), 1)
+    return (c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) / (k * k)
 
 
-def round_changes(ts, sc):
-    """比分数字变化的时刻（= 一回合结束）"""
+def score_digits(img):
+    """比分那一块（360 x 44）里，左右两个比分数字的白色笔画"""
+    low = img.min(-1).astype(np.float32)                 # 白色笔画在三个通道里都亮
+    hp = np.clip(low - _blur(low, 7), 0, None)[8:40]
+    return np.stack([hp[:, 26:62], hp[:, 300:336]])
+
+
+def round_changes(ts, digits):
+    """比分数字变化的时刻（= 一回合结束）。digits 是每个时间的 score_digits"""
     n = len(ts)
     if n < 10:
         return []
-    low = sc.min(-1).astype(np.float32)                  # 白色笔画在三个通道里都亮
-    hp = np.clip(low - _blur(low, 7), 0, None)[:, 8:40]
     k = int(np.clip(round(3.0 / max(float(np.median(np.diff(ts))), .05)), 4, 14))
     sim = np.ones(n)
-    for x0, x1 in ((26, 62), (300, 336)):                # 左边比分、右边比分
-        q = hp[:, :, x0:x1].reshape(n, -1)
+    for side in (0, 1):
+        q = np.array([d[side].ravel() for d in digits])
         q = q - q.mean(1, keepdims=True)
         q /= np.linalg.norm(q, axis=1, keepdims=True) + 1e-3
         for i in range(k, n - 3):
@@ -110,16 +114,9 @@ def hint(name):
     return int(m[-1]) if m else None
 
 
-def choose(groups, want, named=True):
-    """名字写了几杀 -> 找够数的那一回合；没写几杀 -> 最后有击杀的那一回合；
-    没改过名的录像 -> 击杀最多的那一回合。相同取更靠后的。"""
-    if not groups:
-        return []
-    if named and not want:
-        return groups[-1]
-    best = None
-    for g in groups:
-        n = min(count(g), want) if want else count(g)
-        if best is None or n >= best[0]:
-            best = (n, g)
-    return best[1]
+def choose(groups, want):
+    """名字写了几杀 -> 找够数的那一回合，都不够就取最多的；没写几杀 -> 最后有击杀的那一回合。
+    一样多取靠后的。"""
+    if not groups or not want:
+        return groups[-1] if groups else []
+    return max(reversed(groups), key=lambda g: min(count(g), want))

@@ -180,8 +180,8 @@ def test_choosing_a_round():
     a, b, c = [Kill(1), Kill(2), Kill(3)], [Kill(20), Kill(21), Kill(22), Kill(23)], [Kill(60)]
     assert rounds.choose([a, b, c], 3) is b                   # 够 3 杀的里面取靠后的
     assert rounds.choose([a, b, c], None) is c                # 名字没写几杀：最后有击杀的
-    assert rounds.choose([a, b, c], None, named=False) is b   # 没改过名：击杀最多的
-    assert rounds.choose([], 3) == []
+    assert rounds.choose([a, c], 5) is a                      # 都不够数：取最多的
+    assert rounds.choose([], 3) == rounds.choose([], None) == []
 
 
 @pytest.mark.parametrize("name, n", [("Valorant 2026.01.01 jett 4k", 4), ("neon ACE", 5), ("clove 1v5", 5),
