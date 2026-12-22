@@ -1,0 +1,25 @@
+# Video recordings & generated outputs (never commit media)
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.part
+*.list.txt
+_check/
+_tmp/
+Highlights/
+
+# Local private overrides (e.g. personal skip words)
+local_config.json
+.env
+
+# Python / OS artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.DS_Store
+Thumbs.db
