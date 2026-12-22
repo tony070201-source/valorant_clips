@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """读录像：好的、坏的、缺关键帧的、解码器中途停下的，都要读全或者说清楚哪里没读到。"""
+import shutil
+
 import numpy as np
 import pytest
 
@@ -35,6 +37,17 @@ def test_damaged_start_is_skipped_and_the_rest_is_read(damaged):
     _, _, kills, changes = highlights.analyse(damaged)
     close(kills, EXPECT)
     close(changes, [15.0])
+
+
+def test_readable_islands_inside_the_damage_are_not_trusted(match, tmp_path):
+    """坏掉的那段里偶尔解得出来的画面，其实是很久以后的，不能当真"""
+    p = str(tmp_path / "Valorant 2026.01.04 jett 3k.mp4")
+    shutil.copy(match, p)
+    fake.damage(p, 3.0)
+    fake.damage(p, 9.0, since=7.0)                    # 4 到 6 秒是好的，但夹在中间
+    _, res, seen = read(p)
+    assert 9.0 <= res.start <= 10.3 and min(seen) >= res.start - .01
+    assert res.damaged == []
 
 
 def test_continues_after_the_decoder_gives_up(match, monkeypatch):

@@ -28,7 +28,7 @@ The three recordings still without kills have none to find: two show the game's 
 
 ## What real recordings taught
 
-- **ShadowPlay recordings can begin with damaged video.** 23 of 147 H.264 recordings do, for 28 seconds in the median case and 61 at worst. The data is real, but the packet boundaries are shifted, so each packet holds the end of one frame and the start of the next. A decoder that starts there may stop for good. The damage shows in the packet headers, so it is found and skipped without decoding.
+- **ShadowPlay recordings can begin with damaged video.** 25 of 147 H.264 recordings do, for 54 seconds in the median case and 63 at worst. The recorder had already overwritten that part with newer video, so each packet holds pieces of other frames, and a decoder that starts there may stop for good. The few pictures that still decode show the game about 100 seconds later. The damage shows in the packet headers, so it is found and skipped without decoding.
 - **A decoder can stop early without failing.** The first version accepted any result with at least one picture and lost the rest of the recording. Now the keyframes listed in the file are the checklist.
 - **AV1 needs the GPU here.** The bundled Windows ffmpeg has no dav1d, and its CPU decoder returned nothing when asked for keyframes only. The GPU reads 600 keyframes in about 5 seconds.
 - **`-max_error_rate` does not help.** It only changes ffmpeg's exit code. On a file with 92% of its packets damaged, ffmpeg returned the same 50 pictures with and without it.
