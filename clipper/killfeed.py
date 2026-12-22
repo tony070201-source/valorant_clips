@@ -25,20 +25,22 @@ def masks(img):
     return yellow, teal, red
 
 
-def row_stats(img, y, t, r, k):
-    """第 k 行击杀提示的几个特征"""
-    a = ROW0 + ROW_PITCH * k
-    band = slice(a + 4, a + ROW_H - 4)
-    rc, tc, yc = r[band].mean(0), t[band].mean(0), y[band].mean(0)
+def row_stats(p, need_line=.0):
+    """一行击杀提示（34 x 360）的几个特征。黄线明显不够长时返回 None，省得细算。"""
+    f = p.astype(np.float32)
+    yl = np.minimum(f[..., 0], f[..., 1]) - f[..., 2]      # “偏黄”程度
+    edge = (yl[0:2].mean(0) + yl[32:34].mean(0)) / 2       # 上下两条黄边
+    inner = (yl[4:7].mean(0) + yl[27:30].mean(0)) / 2
+    outline = edge - inner > 12
+    if outline.sum() < need_line * (W - 34 - (W - 26 - 80)):
+        return None
+    y, t, r = masks(p[4:ROW_H - 4])
+    rc, tc, yc = r.mean(0), t.mean(0), y.mean(0)
     red = rc[-60:].mean()
     win = np.convolve(yc, np.ones(26), "valid") / 26       # 头像框约 28 像素宽
     win[W - 26 - 80:] = 0
     x = int(win.argmax())
-    p = img[a:a + ROW_H].astype(np.float32)
-    yl = np.minimum(p[..., 0], p[..., 1]) - p[..., 2]      # “偏黄”程度
-    edge = (yl[0:2].mean(0) + yl[32:34].mean(0)) / 2       # 上下两条黄边
-    inner = (yl[4:7].mean(0) + yl[27:30].mean(0)) / 2
-    line = ((edge - inner)[x + 30:W - 4] > 12).mean()
+    line = outline[x + 30:W - 4].mean()
     # 红色部分左边紧挨着的应该是队友的青绿色
     cum = np.convolve(rc, np.ones(10), "valid") / 10
     xs = np.where(cum[x + 30:] > .5)[0]
@@ -49,18 +51,17 @@ def row_stats(img, y, t, r, k):
 
 def find_rows(img, need=LOOSE):
     """一帧里，哪几行像是自己的击杀。返回 [(行号, 特征, 位置, 够不够严格)]"""
-    lo = np.minimum(img[..., 0], img[..., 1]).astype(np.int16) - img[..., 2]
-    if int((lo > 35).sum()) < 25:            # 一点黄色都没有，不用细看（大多数画面都是这样）
-        return []
-    y, t, r = masks(img)
     out = []
     for k in range(ROWS):
-        red, tr, yel, x, line, teal = row_stats(img, y, t, r, k)
+        a = ROW0 + ROW_PITCH * k
+        stats = row_stats(img[a:a + ROW_H], need[3])
+        if stats is None:
+            continue
+        red, tr, yel, x, line, teal = stats
 
         def enough(n):
-            return red >= n[0] and tr < n[1] and yel >= n[2] and line >= n[3] and teal >= n[4]
+            return bool(red >= n[0] and tr < n[1] and yel >= n[2] and line >= n[3] and teal >= n[4])
         if enough(need):
-            a = ROW0 + ROW_PITCH * k
             p = img[a + 5:a + 29, -108:].astype(np.float32).mean(-1)
             p = p.reshape(12, 2, 36, 3).mean((1, 3)).ravel()
             out.append((k, (p - p.mean()) / (p.std() + 1e-3), x, enough(STRICT)))

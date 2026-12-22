@@ -29,7 +29,7 @@ from .rounds import round_changes
 VERSION = 2
 MAX_MINUTES = 12          # 比这更长的整场录像先跳过
 BEFORE, AFTER = 1.9, .5   # 疑似击杀前后各存几秒
-WORKERS = min(4, max(2, (os.cpu_count() or 4) // 4))       # 同时扫几个
+WORKERS = min(8, max(3, (os.cpu_count() or 4) * 3 // 4))    # 同时扫几个，把显卡和 CPU 都用满
 RESERVE_GB = 20           # 磁盘至少留这么多空间
 
 
