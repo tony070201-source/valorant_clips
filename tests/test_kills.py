@@ -5,7 +5,7 @@ import pytest
 
 from clipper import killfeed, rounds
 from clipper.killfeed import Kill
-from clipper.shapes import unit
+from clipper.shapes import SHAPES, unit
 from fake import SHOWN, feed, feed_row
 
 
@@ -108,6 +108,21 @@ def test_something_that_looks_like_a_number_once_is_not_one():
 
 def test_a_victim_in_ultimate_is_marked():
     assert [k.ult for k in watch([(1.0, feed_row(4, ult=True)), (2.0, feed_row(5))], end=8)] == [True, False]
+
+
+GUNS = sorted({name for name, _ in SHAPES["gun"]})
+
+
+@pytest.mark.parametrize("headshot, wall", [(False, False), (True, False), (False, True), (True, True)])
+def test_recognises_the_weapon(headshot, wall):
+    for i, gun in enumerate(GUNS):
+        k, = watch([(1.0, feed_row(i, gun=gun, headshot=headshot, wall=wall))], end=3)
+        assert (k.gun, k.headshot, k.wall) == (gun, headshot, wall)
+
+
+def test_an_ability_is_not_a_weapon():
+    k, = watch([(1.0, feed_row(2))], end=3)
+    assert (k.gun, k.headshot, k.wall) == ("", False, False)
 
 
 def test_notices_already_there_at_the_start_are_marked():
