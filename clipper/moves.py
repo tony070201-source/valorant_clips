@@ -107,19 +107,40 @@ def bullets(ammo):
     return tens * 10 + ones if s > .69 else ones
 
 
-def shots(times, numbers):
-    """子弹数每少一发就是开了一枪。返回每一枪的时间。"""
-    out, last, seen = [], None, 0.0
-    for i, t in enumerate(times):
+def steady(numbers):
+    """去掉看错的：前后五张里有三张一样才算数，不然当作没看见（None）"""
+    out = []
+    for i in range(len(numbers)):
         near = [n for n in numbers[max(0, i - 2):i + 3] if n is not None]
         n = max(set(near), key=near.count) if near else None
-        if n is None or near.count(n) < 3:                   # 前后五张里有三张一样才算数
+        out.append(n if near.count(n) >= 3 else None)
+    return out
+
+
+def shots(times, numbers):
+    """子弹数每少一发就是开了一枪。返回每一枪是在哪两张图之间开的：[(还没少的时间, 已经少了的时间)]"""
+    out, last, seen = [], None, 0.0
+    for t, n in zip(times, steady(numbers)):
+        if n is None:
             continue
-        if last is not None and 0 < last - n <= 6:
+        if last is not None:
+            if n < 10 <= last:                               # 十位被枪身上的花纹挡住了，只看见个位
+                n = last - (last - n) % 10
             k = last - n
-            out += [t] if k == 1 else [seen + (t - seen) * (j + 1) / k for j in range(k)]
+            if 0 < k <= 6:
+                out += [(seen + (t - seen) * j / k, seen + (t - seen) * (j + 1) / k) for j in range(k)]
         last, seen = n, t
-    return [float(t) for t in out]
+    return out
+
+
+def hidden(times, numbers, notice):
+    """开完枪马上冲刺、切刀，子弹数还没变就不见了。不见之前一直没变过，说明只开了这一枪。
+    返回它不见的时间；不是这种情况返回 None"""
+    seen = [(t, n) for t, n in zip(times, steady(numbers)) if n is not None and t <= notice]
+    if not seen or not notice - BURST < seen[-1][0] < notice - .03:
+        return None
+    end, n = seen[-1]
+    return float(end) if all(m == n for t, m in seen if t > end - BURST) else None
 
 
 # ---------------------------------------------------------------- 合起来
@@ -137,18 +158,20 @@ def moment(times, feeds, kill):
     return first
 
 
-def deadly(shot_times, notice):
-    """哪一枪打死的：(时间, 连着开到这一枪用了几发)"""
-    before = [t for t in shot_times if t <= notice - .02]
-    if not before:
+def deadly(fired, notice):
+    """fired 里哪一枪打死的：(时间, 连着开到这一枪用了几发, 第一发的时间)。没有合适的返回 None"""
+    want, best = notice - LAG, None
+    for i, (a, b) in enumerate(fired):
+        t = b if b - a < .05 else min(max(want, a), b)       # 中间没看清时，取最说得通的时间
+        if notice - BURST <= t <= notice + .035 and (best is None or abs(t - want) < abs(best[0] - want)):
+            best = t, i
+    if best is None:
         return None
-    i = int(np.argmin([abs(notice - LAG - t) for t in before]))
-    if notice - before[i] > BURST:
-        return None
+    t, i = best
     k = i
-    while k and before[k] - before[k - 1] < BURST:
+    while k and fired[k][1] - fired[k - 1][1] < BURST:
         k -= 1
-    return before[i], i - k + 1
+    return float(t), i - k + 1, float(t if k == i else fired[k][1])
 
 
 def swing(times, turned, shot):
@@ -178,13 +201,12 @@ def study(times, frames, kill):
     i = moment(times, [part(j, "feed") for j in range(len(times))], kill)
     if i is None:
         return None
-    fired = shots(times, [bullets(part(j, "ammo")) for j in range(len(times))])
-    shot, n = deadly(fired, times[i]) or (times[i] - LAG, 0)
-    a = max(0, i - 60)
+    ammo = [bullets(part(j, "ammo")) for j in range(len(times))]
+    once, unknown = hidden(times, ammo, times[i]), times[i] - LAG
+    shot, n, first = deadly(shots(times, ammo), times[i]) or (once and (once, 1, once)) or (unknown, 0, unknown)
+    a = max(0, i - 66)                                      # 往前看一秒多一点
     turned = turns([part(j, "full") for j in range(a, i + 1)])
     best = swing(times[a + 1:i + 1], turned, shot)
-    if n > 1:                                               # 连着开的，也看第一枪之前
-        first = [t for t in fired if t <= shot][-n]
-        if shot - first < .6:
-            best = max(best, swing(times[a + 1:i + 1], turned, first))
+    if .001 < shot - first < .6:                            # 连着开的，也看第一枪之前
+        best = max(best, swing(times[a + 1:i + 1], turned, first))
     return Move(float(shot), n, *best)

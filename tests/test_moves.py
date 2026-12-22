@@ -44,19 +44,50 @@ def test_nothing_to_read_with_a_knife_in_hand():
     assert moves.bullets(np.full((60, 160, 3), 90, np.uint8)) is None
 
 
+T = np.arange(60) / 60
+
+
+def seen(*runs):
+    """seen((25, 10), (24, 6)): 10 张图上是 25，接着 6 张是 24，之后一直是最后那个数"""
+    out = [n for n, times in runs for _ in range(times)]
+    return out + out[-1:] * (60 - len(out))
+
+
 def test_every_bullet_less_is_a_shot():
-    t = np.arange(40) / 60
-    assert moves.shots(t, [25] * 10 + [24] * 6 + [23] * 24) == [t[10], t[16]]
-    assert moves.shots(t, [25] * 10 + [7] + [25] * 29) == []            # 只有一张读错，不算
-    assert moves.shots(t, [5] * 10 + [25] * 30) == []                   # 换弹
-    assert moves.shots(t, [25] * 10 + [None] * 5 + [23] * 25) == pytest.approx([t[9] + .05, t[15]])
+    assert moves.shots(T, seen((25, 10), (24, 6), (23, 9))) == [(T[9], T[10]), (T[15], T[16])]
+    assert moves.shots(T, seen((25, 10), (7, 1), (25, 9))) == []        # 只有一张读错，不算
+    assert moves.shots(T, seen((5, 10), (25, 9))) == []                 # 换弹
+    gap = moves.shots(T, seen((25, 10), (None, 5), (23, 9)))            # 没看清的时候开了两枪
+    assert np.allclose(gap, [(T[9], T[12]), (T[12], T[15])])
+
+
+def test_a_covered_digit_is_not_a_shot():
+    """枪身上的花纹盖住十位，25 看成 5"""
+    assert moves.shots(T, seen((25, 10), (5, 10), (25, 9))) == []
+    assert moves.shots(T, seen((25, 10), (5, 10), (4, 10), (24, 9))) == [(T[19], T[20])]
+    assert moves.shots(T, seen((10, 10), (9, 9))) == [(T[9], T[10])]
+
+
+def frames(*shots):
+    return [(t - 1 / 60, t) for t in shots]
 
 
 def test_which_shot_was_deadly():
-    assert moves.deadly([1.0, 5.0], 5.12) == (5.0, 1)                   # 前面那枪隔了很久，不算连着
-    assert moves.deadly([4.7, 4.8, 4.9, 5.0], 5.12) == (5.0, 4)
-    assert moves.deadly([4.8, 4.9, 5.0], 5.02) == (4.9, 2)              # 打中到出现提示要一小会儿
-    assert moves.deadly([1.0], 5.12) is None and moves.deadly([], 5.0) is None
+    assert moves.deadly(frames(1.0, 5.0), 5.12) == (5.0, 1, 5.0)        # 前面那枪隔了很久，不算连着
+    assert moves.deadly(frames(4.7, 4.8, 4.9, 5.0), 5.12) == (5.0, 4, 4.7)
+    assert moves.deadly(frames(4.8, 4.9, 5.0), 5.02) == (4.9, 2, 4.8)   # 打中到出现提示要一小会儿
+    assert moves.deadly(frames(5.0), 5.0) == (5.0, 1, 5.0)              # 偶尔几乎同时出现
+    assert moves.deadly(frames(1.0), 5.12) is None and moves.deadly([], 5.0) is None
+    assert moves.deadly([(4.7, 5.3)], 5.12) == (5.0, 1, 5.0)            # 那一阵没看清，取最说得通的时间
+
+
+def test_one_bullet_right_before_the_counter_disappears():
+    """开完枪马上冲刺或者切刀，子弹数还没变就不见了"""
+    assert moves.hidden(T, seen((25, 30), (None, 9)), .6) == pytest.approx(T[27], abs=.04)
+    assert moves.hidden(T, seen((25, 20), (24, 10), (None, 9)), .6) is None      # 之前开过枪
+    assert moves.hidden(T, seen((25, 30), (None, 9)), .98) is None               # 不见太久了
+    assert moves.hidden(T, seen((25, 9)), .6) is None                            # 一直都在
+    assert moves.hidden(T, seen((None, 9)), .6) is None
 
 
 def turning(per_frame):
