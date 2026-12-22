@@ -138,11 +138,8 @@ def key_index(path, info):
 
 # ---------------------------------------------------------------- 解码
 def ways(info, dense):
-    """按先后顺序，这个文件可以用哪几种办法解码"""
-    gpu = [w for w in GPU if w[1] not in _unusable] if IS_WIN else []
-    if info["codec"] == "h264" and not dense:
-        return [CPU] + gpu
-    return gpu + [CPU]
+    """按先后顺序，这个文件可以用哪几种办法解码：先显卡（4K 快一倍以上），不行再 CPU"""
+    return ([w for w in GPU if w[1] not in _unusable] if IS_WIN else []) + [CPU]
 
 
 def decode(path, info, sheet, way, a, b, dense, on_frame):
@@ -174,7 +171,8 @@ class Reading:
         self.times = []          # 收到的每张图的时间（按收到的先后）
         self.keys = self.dts = np.zeros(0)      # 可以当剪切点的关键帧
         self.start = 0.0         # 从这里开始画面是好的
-        self.holes = []          # 始终没读到的几段 [(从, 到)]
+        self.damaged = []        # 文件里数据本来就是坏的几段 [(从, 到)]，不含开头
+        self.holes = []          # 其余始终没读到的几段 [(从, 到)]
         self.steps = []          # 试过什么办法、解出几张，方便查问题
 
 
@@ -229,10 +227,25 @@ def fetch(path, info, sheet, want, dense, take, res, stop_at):
     return got
 
 
-def gaps(times, start, end):
-    """start..end 之间哪几段没有图。结尾那一小段更严，最后一杀常常就在那里。"""
+def gaps(times, start, end, skip=()):
+    """start..end 之间哪几段没有图。结尾那一小段更严，最后一杀常常就在那里。
+    skip 是已经知道坏掉的几段，不算。"""
     t = np.array(sorted([start] + [x for x in times if start <= x <= end] + [end]))
-    return [(float(a), float(b)) for a, b in zip(t, t[1:]) if b - a > (.3 if b == end else MAX_GAP)]
+    return [(float(a), float(b)) for a, b in zip(t, t[1:]) if b - a > (.3 if b == end else MAX_GAP)
+            and not any(x < b - .05 and y > a + .05 for x, y in skip)]
+
+
+def damaged_parts(pts, ok, end):
+    """把连着的坏关键帧变成几段 [(从, 到)]"""
+    out, i = [], 0
+    while i < len(pts):
+        j = i
+        while j < len(pts) and not ok[j]:
+            j += 1
+        if j > i:
+            out.append((float(pts[i - 1]) if i else 0.0, float(pts[j]) if j < len(pts) else end))
+        i = max(j, i + 1)
+    return out
 
 
 def read(path, info, sheet, sink, seconds=420):
@@ -246,7 +259,9 @@ def read(path, info, sheet, sink, seconds=420):
 
     end = info["end"]
     good = pts[ok]
-    res.start = float(good[0]) if len(good) else 0.0
+    bad = damaged_parts(pts, ok, end)
+    res.start = float(good[0]) if len(good) else (end if len(pts) else 0.0)
+    res.damaged = [(a, b) for a, b in bad if a >= res.start]
     got = np.zeros(len(good), bool)
     if len(good) > 3 and float(np.median(np.diff(good))) <= MAX_GAP:
         got = fetch(path, info, sheet, good, False, take, res, stop_at)
@@ -254,7 +269,7 @@ def read(path, info, sheet, sink, seconds=420):
             res.start = float(good[got][0])
     # 没有关键帧、或者怎么都解不出来的地方，把那一段完整解一遍
     spans = []
-    for a, b in gaps(res.times, res.start, end):
+    for a, b in gaps(res.times, res.start, end, res.damaged):
         if spans and a - spans[-1][1] < 3:
             spans[-1][1] = b
         else:
@@ -263,7 +278,7 @@ def read(path, info, sheet, sink, seconds=420):
         grid = np.arange(a, b - .02, GRID)
         if len(grid):
             fetch(path, info, sheet, grid, True, take, res, stop_at)
-    res.holes = gaps(res.times, res.start, end)
+    res.holes = gaps(res.times, res.start, end, res.damaged)
     if len(good) and not got.any():               # 关键帧太稀，走的是完整解码：索引里的关键帧照样能用来剪
         got[:] = True
     res.keys, res.dts = good[got], dts[ok][got]

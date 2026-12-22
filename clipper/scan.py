@@ -26,10 +26,10 @@ from .ffmpeg import IS_WIN, encoder, run
 from .killfeed import find_rows, track
 from .rounds import round_changes
 
-VERSION = 1
+VERSION = 2
 MAX_MINUTES = 12          # 比这更长的整场录像先跳过
 BEFORE, AFTER = 1.9, .5   # 疑似击杀前后各存几秒
-WORKERS = 2               # 同时扫几个
+WORKERS = min(4, max(2, (os.cpu_count() or 4) // 4))       # 同时扫几个
 RESERVE_GB = 20           # 磁盘至少留这么多空间
 
 
@@ -103,7 +103,8 @@ def scan_one(path, work):
         name = "kill_%02d.mp4" % i
         clips.append(dict(file=name, **save_window(path, info, a, b, os.path.join(work, name))))
     out.update(start=round(res.start, 3), times=[round(t, 4) for t in times],
-               broken=[i for i, x in enumerate(bad) if x], holes=res.holes, steps=res.steps,
+               broken=[i for i, x in enumerate(bad) if x], holes=res.holes, damaged=res.damaged,
+               steps=res.steps,
                keys=[round(float(x), 5) for x in res.keys], dts=[round(float(x), 5) for x in res.dts],
                strict=[round(k[1], 3) for k in strict], loose=[round(k[1], 3) for k in loose],
                changes=[round(c, 2) for c in changes], clips=clips,
@@ -182,6 +183,8 @@ def main(base, dst=None):
                 note = "读到 %d 张图，疑似击杀 %d 次，用时 %d 秒" % (len(r["times"]), len(r["loose"]), sum(r["sec"]))
                 if r["start"] > 1:
                     note += "；开头 %.0f 秒是坏的" % r["start"]
+                for a, b in r["damaged"]:
+                    note += "；%d:%02d-%d:%02d 是坏的" % (a // 60, a % 60, b // 60, b % 60)
                 if lost >= 1:
                     note += "；有 %.0f 秒没读到" % lost
         except Exception as e:
