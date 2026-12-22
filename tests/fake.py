@@ -92,8 +92,8 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
     return path
 
 
-def damage(path, until):
-    """把前 until 秒弄坏，坏法和真的 ShadowPlay 录像一样：数据本身是真的，但每个数据包的
+def damage(path, until, since=0.0):
+    """把 since 到 until 秒弄坏，坏法和真的 ShadowPlay 录像一样：数据本身是真的，但每个数据包的
     边界错开了，所以每包先是上一帧的后半截，再是下一帧的前半截，长度都合法。"""
     log = subprocess.run([ffmpeg.exe(), "-hide_banner", "-v", "trace", "-i", path], stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE).stderr.decode("utf-8", "replace")
@@ -101,7 +101,7 @@ def damage(path, until):
     data = bytearray(open(path, "rb").read())
     packs = [(int(o, 16), int(n)) for o, t, n in re.findall(
         r"AVIndex stream 0, sample \d+, offset ([0-9a-f]+), dts (-?\d+), size (\d+)", log)
-        if int(t) / k < until]
+        if since <= int(t) / k < until]
     code, flow = b"\0\0\0\1", bytearray()
     for off, size in packs:                              # 把长度换成起始码，连成一整条
         q = off

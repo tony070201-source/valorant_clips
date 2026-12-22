@@ -64,8 +64,8 @@ def do_one(path, out, chk, work, named):
     info, res, kills, changes = analyse(path)
     want = hint(stem) if named else None
     best = choose(split_rounds(kills, changes), want, named)
-    lost = sum(b - a for a, b in res.holes)
-    unread = "；有 %.0f 秒没读到" % lost if lost >= 1 else ""
+    lost = sum(b - a for a, b in res.holes + res.damaged) + res.start
+    unread = "；原片有 %.0f 秒是坏的或没读到" % lost if lost >= 1 else ""
     if not best:
         return Result("没剪", note="没认出你自己的击杀" + unread)
     if not named and len(best) < MIN_KILLS_UNNAMED:
@@ -73,7 +73,9 @@ def do_one(path, out, chk, work, named):
     keys, dts = res.keys, res.dts
     if len(keys) > 3 and dts[0] < 0:            # 开头那一帧解码时间为负，拼接时会错位，跳过
         keys, dts = keys[1:], dts[1:]
-    segs = cutter.segments(best, keys, info["end"], changes)
+    segs = cutter.segments(best, keys, info["end"], changes, res.damaged)
+    if not segs:
+        return Result("没剪", len(best), note="击杀都在原片坏掉的那一段里" + unread)
     cutter.cut(path, segs, dst, keys, dts, work)
     seconds = sum(b - a for a, b in segs)
     try:

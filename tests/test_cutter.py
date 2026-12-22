@@ -2,12 +2,14 @@
 """剪和存：原画质、接口干净、原片不动，文件被别的软件占住也能存好。"""
 import hashlib
 import os
+import shutil
 import threading
 import time
 
 import numpy as np
 import pytest
 
+import fake
 from clipper import cutter, files, highlights, reader
 
 
@@ -58,6 +60,29 @@ def test_never_cuts_from_the_damaged_part(damaged, tmp_path):
     segs = cutter.segments(kills[:3], res.keys, info["end"])
     assert segs[0][0] >= 4.0                                  # 第一杀前 4 秒有一部分是坏的，从好的地方开始
     assert highlights.do_one(damaged, out, chk, work, True).state == "剪好"
+
+
+def test_goes_around_a_damaged_stretch_in_the_middle(match, tmp_path):
+    """坏的那段在两杀中间：两边各剪一段，坏画面不能进成品"""
+    p = str(tmp_path / "Valorant 2026.01.03 jett 3k.mp4")
+    shutil.copy(match, p)
+    fake.damage(p, 10.4, since=9.2)
+    _, out, chk, work = folders(tmp_path)
+    info, res, kills, _ = highlights.analyse(p)
+    assert res.start < .1 and len(res.damaged) == 1 and res.holes == []
+    x, y = res.damaged[0]
+    assert 7.6 < x <= 9.2 and 10.4 <= y < 11.9
+    segs = cutter.segments(kills[:3], res.keys, info["end"], (), res.damaged)
+    assert len(segs) == 2 and segs[0][1] <= x + .01 and segs[1][0] >= y - .01
+    r = highlights.do_one(p, out, chk, work, True)
+    assert (r.state, r.kills) == ("剪好", 3), r.note
+
+
+def test_kills_inside_a_damaged_stretch_are_left_out():
+    keys = np.arange(0, 60, .25)
+    segs = cutter.segments([10.0, 20.0, 40.0], keys, 60.0, (), [(18.0, 22.0)])
+    assert segs == [[6.0, 12.5], [36.0, 46.0]]
+    assert cutter.segments([20.0], keys, 60.0, (), [(18.0, 22.0)]) == []
 
 
 def test_a_broken_clip_is_not_accepted(damaged):

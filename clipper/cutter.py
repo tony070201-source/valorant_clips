@@ -14,9 +14,11 @@ TAIL = 6.0           # 最后一杀后面多留几秒（ACE / CLUTCH 字样）
 JOIN = 7.0           # 两段之间空档短于这个秒数就不剪开
 
 
-def segments(kills, keys, end, changes=()):
-    """把击杀时间变成要留下的几段 [[从, 到]]。keys 是可以下刀的关键帧。"""
-    if not len(kills) or not len(keys):
+def segments(kills, keys, end, changes=(), damaged=()):
+    """把击杀时间变成要留下的几段 [[从, 到]]。
+    keys 是可以下刀的关键帧；damaged 是画面坏掉的几段，剪的时候绕开。"""
+    kills = [k for k in kills if not any(x < k < y for x, y in damaged)]     # 坏画面里的没法剪
+    if not kills or not len(keys):
         return []
     last = kills[-1]
     stop = last + TAIL
@@ -26,7 +28,13 @@ def segments(kills, keys, end, changes=()):
     segs = []
     for k in kills:
         a, b = k - PRE, stop if k == last else k + POST
-        if segs and a - segs[-1][1] < JOIN:
+        for x, y in damaged:
+            if y <= k:
+                a = max(a, y)
+            elif x >= k:
+                b = min(b, x)
+        apart = any(segs and segs[-1][1] <= x + .1 and y - .1 <= a for x, y in damaged)
+        if segs and a - segs[-1][1] < JOIN and not apart:
             segs[-1][1] = max(b, segs[-1][1])
         else:
             segs.append([a, b])
