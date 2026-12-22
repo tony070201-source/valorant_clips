@@ -48,6 +48,8 @@ def start(monkeypatch, home, *flags, answers=()):
     cli.main()
     assert answers == []
     out, rows = home / "captures" / "Highlights", {}
+    if not out.exists():
+        return [], rows
     if os.path.exists(out / "_check" / "report.csv"):
         with open(out / "_check" / "report.csv", encoding="utf-8-sig", newline="") as f:
             rows = {r["片段"]: r for r in csv.DictReader(f)}
@@ -85,6 +87,16 @@ def test_asks_what_to_cut(home, monkeypatch):
     assert [n for n in clips if "3k.mp4" in n] == [] and len(clips) == 2
     assert files.settings()["many_seconds"] == 5                        # 记住了，下次直接回车
     assert files.settings()["flick_degrees"] == files.DEFAULTS["flick_degrees"]
+
+
+def test_a_second_window_waits_for_the_first(home, monkeypatch, capsys):
+    os.makedirs(home / "_scan")
+    first = files.only_one(str(home / "_scan" / "running.lock"))
+    clips, _ = start(monkeypatch, home, "--named")
+    assert clips == [] and "已经有一个窗口在跑" in capsys.readouterr().out
+    first.close()
+    clips, _ = start(monkeypatch, home, "--named")
+    assert len(clips) == 1
 
 
 def test_scan_only(home, monkeypatch):

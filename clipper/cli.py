@@ -197,27 +197,22 @@ def stay_awake():
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
 
 
-def main():
-    conf, flags = files.settings(), [a for a in sys.argv[1:] if a.startswith("--")]
-    given = [a for a in sys.argv[1:] if not a.startswith("--")]
-    base = os.path.abspath(given[0] if given else conf["captures"] or os.path.dirname(files.ROOT))
-    print("Valorant 击杀高光自动剪辑（原画质，原片不会改动）\n")
+def everything(base, conf, flags, store):
+    """从找录像到剪完"""
     named, unnamed, friends = files.collect(base, conf["skip_words"])
     if not named and not unnamed:
         print("在 %s 里没找到 Valorant 录像。" % base)
         return
     only_scan = "--scan" in flags
-    everything = only_scan or "--all" in flags or ("--named" not in flags and ask(named, unnamed, conf))
-    out, store = os.path.join(base, conf["output"]), os.path.join(files.ROOT, conf["store"])
+    both = only_scan or "--all" in flags or ("--named" not in flags and ask(named, unnamed, conf))
+    out = os.path.join(base, conf["output"])
     check = os.path.join(out, "_check")
-    for d in (store, base if only_scan else check):
-        os.makedirs(d, exist_ok=True)
+    os.makedirs(base if only_scan else check, exist_ok=True)
     job = highlights.Job(out, check, store, files.workdir(base, base if only_scan else out), conf)
     say = Log(os.path.join(store, "log.txt"))
-    todo = [(p, True) for p in named] + [(p, False) for p in unnamed if everything]
+    todo = [(p, True) for p in named] + [(p, False) for p in unnamed if both]
     if not only_scan:
         todo = [x for x in todo if not highlights.finished(scan.stem(x[0]), out)]
-    stay_awake()
     since = time.monotonic()
     say("\n开始，共 %d 个。窗口最小化就行；想停就直接关掉，下次双击会接着做。" % len(todo))
     try:
@@ -237,3 +232,19 @@ def main():
         print("队友 / 朋友的 %d 个没剪。" % len(friends))
     if not only_scan:
         print("成品在 %s，截图和清单在里面的 _check 文件夹。" % out)
+
+
+def main():
+    conf, flags = files.settings(), [a for a in sys.argv[1:] if a.startswith("--")]
+    given = [a for a in sys.argv[1:] if not a.startswith("--")]
+    base = os.path.abspath(given[0] if given else conf["captures"] or os.path.dirname(files.ROOT))
+    store = os.path.join(files.ROOT, conf["store"])
+    os.makedirs(store, exist_ok=True)
+    print("Valorant 击杀高光自动剪辑（原画质，原片不会改动）\n")
+    lock = files.only_one(os.path.join(store, "running.lock"))
+    if not lock:
+        print("已经有一个窗口在跑了。等它做完，或者关掉它再双击。")
+        return
+    with lock:
+        stay_awake()
+        everything(base, conf, flags, store)

@@ -81,6 +81,23 @@ def patiently(action, *args, seconds=30):
             wait = min(wait * 2, 4)
 
 
+def only_one(path):
+    """同一时间只让一个在跑，不然会互相清掉临时文件。
+    返回一个打开的文件，关掉它（或者程序结束）就放开；已经有一个在跑时返回 None"""
+    f = open(path, "a")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except OSError:
+        f.close()
+        return None
+
+
 def move(src, dst):
     """在同一个盘里改名，被占用就等。会覆盖 dst。"""
     patiently(os.replace, src, dst)
