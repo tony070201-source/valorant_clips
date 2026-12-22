@@ -19,7 +19,6 @@ from .highlights import Result
 
 RESERVE_GB = 60                                             # 磁盘至少留这么多空间，低于就停
 WORKERS = min(8, max(2, (os.cpu_count() or 4) * 3 // 4))    # 同时处理几个
-STORE = os.path.join(files.ROOT, "_scan")                   # 识别结果放这儿，不进仓库
 
 
 # ---------------------------------------------------------------- 几个进程一起干
@@ -99,11 +98,16 @@ class Report(object):
             return False
 
 
-def say(line):
-    """显示出来，也记到 _scan/log.txt 里"""
-    print(line, flush=True)
-    with open(os.path.join(STORE, "log.txt"), "a", encoding="utf-8") as f:
-        f.write(time.strftime("%m-%d %H:%M:%S ") + line.strip() + "\n")
+class Log(object):
+    """say("……") 显示一行，同时记到 log.txt 里"""
+
+    def __init__(self, path):
+        self.path = path
+
+    def __call__(self, line):
+        print(line, flush=True)
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%m-%d %H:%M:%S ") + line.strip() + "\n")
 
 
 def left(since, done, rest):
@@ -112,7 +116,7 @@ def left(since, done, rest):
 
 
 # ---------------------------------------------------------------- 三步
-def look_at_all(todo, job, keep=False):
+def look_at_all(todo, job, say, keep=False):
     """第一步：认出每个录像里的击杀。返回 {名字: Look 或者 Failed}"""
     out, since = {}, time.monotonic()
     say("第 1 步：认出击杀，%d 个录像" % len(todo))
@@ -125,8 +129,9 @@ def look_at_all(todo, job, keep=False):
     return out
 
 
-def cut_all(todo, job, looks, report):
-    """第二、三步：算一算有多大，然后剪"""
+def cut_all(todo, job, say, looks):
+    """第二、三步：算一算有多大，然后剪。返回 (各种结果有几个, 新成品多少 GB)"""
+    report = Report(os.path.join(job.check, "report.csv"))
     for name, r in looks.items():
         if isinstance(r, Failed):
             report.put(name, Result("出错", note=r))
@@ -203,12 +208,12 @@ def main():
         return
     only_scan = "--scan" in flags
     everything = only_scan or "--all" in flags or ("--named" not in flags and ask(named, unnamed, conf))
-    out = os.path.join(base, conf["output"])
+    out, store = os.path.join(base, conf["output"]), os.path.join(files.ROOT, conf["store"])
     check = os.path.join(out, "_check")
-    os.makedirs(STORE, exist_ok=True)
-    if not only_scan:
-        os.makedirs(check, exist_ok=True)
-    job = highlights.Job(out, check, STORE, files.workdir(base, STORE if only_scan else out), conf)
+    for d in (store, base if only_scan else check):
+        os.makedirs(d, exist_ok=True)
+    job = highlights.Job(out, check, store, files.workdir(base, base if only_scan else out), conf)
+    say = Log(os.path.join(store, "log.txt"))
     todo = [(p, True) for p in named] + [(p, False) for p in unnamed if everything]
     if not only_scan:
         todo = [x for x in todo if not highlights.finished(scan.stem(x[0]), out)]
@@ -216,11 +221,11 @@ def main():
     since = time.monotonic()
     say("\n开始，共 %d 个。窗口最小化就行；想停就直接关掉，下次双击会接着做。" % len(todo))
     try:
-        looks = look_at_all(todo, job, only_scan)
+        looks = look_at_all(todo, job, say, only_scan)
         if only_scan:
             done, total = "出错 %d 个" % sum(isinstance(r, Failed) for r in looks.values()), 0.0
         else:
-            done, total = cut_all(todo, job, looks, Report(os.path.join(check, "report.csv")))
+            done, total = cut_all(todo, job, say, looks)
     except KeyboardInterrupt:
         print("\n已停止，下次双击会接着做。")
         return

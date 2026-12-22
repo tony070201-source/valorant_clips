@@ -13,6 +13,7 @@ CONFIG = os.path.join(ROOT, "local_config.json")            # 只留在自己电
 DEFAULTS = {
     "captures": None,               # 录像所在的文件夹，不写就用这个程序所在文件夹的上一层
     "output": "Highlights",         # 成品放哪儿：录像文件夹里的一个文件夹名，或者完整路径
+    "store": "_scan",               # 识别结果放哪儿：这个程序旁边的一个文件夹名，或者完整路径
     "skip_words": ["teammate", "friend"],                   # 名字里带这些词的不剪（队友、朋友的）
     "timing": {},                   # 每次击杀前后留几秒，见 cutter.TIMING
     # 没改过名的录像里，哪些算高光

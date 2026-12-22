@@ -35,9 +35,9 @@ def home(tmp_path, match, monkeypatch):
     (val / "Valorant 2026.01.05 - 10.00.00.01.mp4").write_bytes(b"\0" * 5000)       # 坏掉的文件
     for f in tmp_path.rglob("*.png"):
         f.unlink()
-    monkeypatch.setattr(cli, "STORE", str(tmp_path / "_scan"))
     monkeypatch.setattr(cli, "RESERVE_GB", 0)
     monkeypatch.setattr(files, "CONFIG", str(tmp_path / "local_config.json"))
+    files.remember(store=str(tmp_path / "_scan"))
     return tmp_path
 
 

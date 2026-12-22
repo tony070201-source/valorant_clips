@@ -1,6 +1,7 @@
 {
   "captures": "D:/captures",
   "output": "Highlights",
+  "store": "_scan",
   "skip_words": ["teammate", "friend"],
   "timing": {
     "before": 6,
