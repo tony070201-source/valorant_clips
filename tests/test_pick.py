@@ -53,6 +53,7 @@ def test_a_flick_is_far_fast_and_not_a_spray():
     assert kinds([kill(10, degrees=35, speed=100)]) == []
     assert kinds([kill(10, degrees=12, speed=400)]) == []
     assert kinds([kill(10, degrees=35, speed=400, fired=9)]) == []
+    assert kinds([kill(10, degrees=35, speed=400, fired=0)]) == []
     small = [kill(10, degrees=12, speed=150, fired=2)]           # 想要小一点的也算，速度的要求跟着变
     assert kinds(small) == [] and kinds(small, dict(CONF, flick_degrees=10)) == ["flick"]
 

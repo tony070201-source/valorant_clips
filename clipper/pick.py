@@ -25,8 +25,8 @@ def many(group, seconds):
 
 def flick(k, degrees):
     """开枪前三分之一秒里，准星甩了至少 degrees 度，而且最快的时候 0.1 秒就能甩这么远。
-    扫射一串才打中的不算。"""
-    return bool(k.move and k.move.degrees >= degrees and k.move.speed >= 10 * degrees and k.move.fired <= 3)
+    扫射一串才打中的不算；看不清哪一枪打中的也不算，因为不知道甩的时候是不是已经打完了。"""
+    return bool(k.move and k.move.degrees >= degrees and k.move.speed >= 10 * degrees and 1 <= k.move.fired <= 3)
 
 
 def one_tap(k):
