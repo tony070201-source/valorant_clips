@@ -60,10 +60,10 @@ The same check runs on recordings without a telling name. In all 485 recordings 
 
 ## Use
 
-On Windows, double-click `make-highlights.bat`. It finds Python by itself, downloads ffmpeg on the first run and asks what to cut. It then looks at every recording, says how much it will cut and whether that fits on the disk, and starts. Closing the window is safe; the next start goes on where it stopped. Or:
+On Windows, double-click `make-highlights.bat`. It finds Python by itself, downloads ffmpeg on the first run and asks what to cut. It then looks at every recording, says how much it will cut and whether that fits on the disk, and starts. Closing the window is safe; the next start goes on where it stopped and tries failed recordings again. To cut a single recording, drop its file on `make-highlights.bat`. Or:
 
 ```bash
-python valorant_highlights.py [recordings folder] [--named | --all | --scan]
+python valorant_highlights.py [recordings folder or one recording] [--named | --all | --scan] [--dry-run]
 ```
 
 | Option | Does |
@@ -71,6 +71,7 @@ python valorant_highlights.py [recordings folder] [--named | --all | --scan]
 | `--named` | Cut only recordings you have renamed |
 | `--all` | Also look for highlights in recordings that still have their automatic name |
 | `--scan` | Cut nothing; keep the small pictures too (about 12 MB per recording), to improve recognition later without reading the originals again |
+| `--dry-run` | Cut nothing; write what would be cut, and how large it is, to `_scan/plan.csv` |
 
 Clips go to `Highlights` inside the recordings folder, with a contact sheet per clip and `report.csv` in `Highlights/_check`. A clip that exists is never replaced; delete it to have it cut again.
 
@@ -117,7 +118,8 @@ The tests draw their own recordings, including damaged ones, so the repository h
 
 从 Valorant 录像里找出你自己的击杀，按原画质剪成高光。不重新编码，原片只读。
 
-- 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做。
+- 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做，出过错的也会再试。
+- 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
 - 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；没写几杀就剪最后有击杀的那一回合。
 - 没改过名的录像：一回合 3 杀以上、大幅度甩枪、一枪爆头会剪出来。只有一杀的只留 5 秒。
 - 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒；中间空着超过 10 秒才剪掉。
