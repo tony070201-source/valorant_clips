@@ -15,6 +15,7 @@ import numpy as np
 from .ffmpeg import IS_WIN, run, stream
 
 MAX_GAP = .6         # 相邻两张图最多隔几秒，超过就补
+ISLAND = 5.0         # 坏掉的地方前面，连着的好画面不到这么多秒就不算数
 GRID = .25           # 补的时候每隔几秒取一张
 
 # 画面里的几块区域，单位是 1080p 的像素：(从哪边量, x, y, 宽, 高)
@@ -25,13 +26,13 @@ AREAS = {
     "aim": ("middle", -120, 420, 240, 240),      # 准星周围
     "full": None,                                # 整个画面
 }
-# 几块区域拼成一张小图：(总宽, 总高, [(区域, 宽, 高, 放在 x, 放在 y)], 像素格式)
-CUT = (360, 526, [("feed", 360, 280, 0, 0), ("score", 360, 44, 0, 280),
-                  ("full", 360, 202, 0, 324)], "yuv420p")
+# 几块区域拼成一张小图：(总宽, 总高, [(区域, 宽, 高, 放在 x, 放在 y)])
+# 剪的时候和扫描的时候，击杀提示和比分用的是同样的画面，扫描测出来的结果才算数
+CUT = (720, 482, [("feed", 720, 280, 0, 0), ("score", 360, 44, 360, 280), ("full", 360, 202, 0, 280)])
 SCAN = (720, 460, [("feed", 720, 280, 0, 0), ("full", 320, 180, 0, 280),
-                   ("score", 360, 44, 320, 280), ("ammo", 160, 60, 320, 324)], "yuv444p")
+                   ("score", 360, 44, 320, 280), ("ammo", 160, 60, 320, 324)])
 KILL = (720, 580, [("feed", 720, 280, 0, 0), ("full", 480, 270, 0, 280),
-                   ("aim", 240, 240, 480, 280), ("ammo", 160, 60, 480, 520)], "yuv444p")
+                   ("aim", 240, 240, 480, 280), ("ammo", 160, 60, 480, 520)])
 
 CPU = ["-threads", "4"]
 GPU = [["-hwaccel", "cuda"], ["-hwaccel", "d3d11va"]]
@@ -47,10 +48,8 @@ def part(img, sheet, name):
 
 
 def feed360(img, sheet):
-    """击杀提示那一块，统一成识别用的 360x280"""
+    """击杀提示那一块，横向缩一半，变成识别用的 360x280"""
     a = part(img, sheet, "feed")
-    if a.shape[1] == 360:
-        return a
     return ((a[:, ::2].astype(np.uint16) + a[:, 1::2] + 1) >> 1).astype(np.uint8)
 
 
@@ -70,8 +69,8 @@ def graph(info, sheet, first="", last="format=rgb24"):
             side, x, y, bw, bh = AREAS[name]
             x0 = (info["w"] if side == "right" else info["w"] / 2.0) + x * u
             crop = "crop=%d:%d:%d:%d," % (even(bw * u), even(bh * u), max(0, even(x0)), even(y * u))
-        out.append("[a%d]%sscale=%d:%d:flags=area:in_color_matrix=bt709,format=%s[b%d]"
-                   % (i, crop, w, h, sheet[3], i))
+        out.append("[a%d]%sscale=%d:%d:flags=area:in_color_matrix=bt709,format=yuv444p[b%d]"
+                   % (i, crop, w, h, i))
     out.append("%sxstack=inputs=%d:fill=black:layout=%s,showinfo=checksum=0,%s[o]" % (
         "".join("[b%d]" % i for i in range(n)), n,
         "|".join("%d_%d" % (x, y) for _, _, _, x, y in sheet[2]), last))
@@ -115,8 +114,9 @@ def probe(path):
 def key_index(path, info):
     """文件索引里的关键帧：(显示时间, 解码时间, 数据完好吗)。
 
-    正常的 H.264 关键帧里只有参数和完整画面。坏掉的那几秒，数据是错位的，
-    会混进别的帧的碎片，用这一点不解码就能认出来。前后 1 秒内有坏的也不要。"""
+    ShadowPlay 一边存一边还在录，开头那一段有时已经被新画面盖掉了：数据包的边界对不上，
+    关键帧里会混进别的帧的碎片。正常的 H.264 关键帧里只有参数和完整画面，所以不解码就能认出来。
+    坏掉的那段里偶尔有一两个解得出来的关键帧，可画面其实是一百秒以后的，也不能要。"""
     extra = None
     if info["codec"] == "h264":
         extra = ["-map", "0:v:0", "-c", "copy", "-bsf:v:1", "filter_units=remove_types=5-9|12"]
@@ -133,6 +133,14 @@ def key_index(path, info):
         near = foreign[np.min(np.abs(foreign[:, None] - pts[None]), 1) < .002]   # 只看关键帧里的碎片
         for f in near:
             ok &= np.abs(pts - f) > 1.0
+        i = 0
+        while i < len(pts):
+            j = i
+            while j < len(pts) and ok[j] == ok[i]:
+                j += 1
+            if ok[i] and j < len(pts) and pts[j - 1] - pts[i] < ISLAND:
+                ok[i:j] = False
+            i = j
     return pts, dts, ok
 
 
