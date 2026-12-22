@@ -1,0 +1,284 @@
+# -*- coding: utf-8 -*-
+"""读录像：把整段录像每隔零点几秒取一张图，并且清楚知道哪里没读到。
+
+ShadowPlay 的录像常见三种情况，旧版碰到就会漏掉后面整段：
+  1. 开头几秒的数据是坏的，有的解码器一碰到就整个停下；
+  2. AV1 录像用 CPU 只解关键帧会一张都解不出来，要用显卡；
+  3. 中间偶尔有好几秒没有关键帧。
+所以先从文件索引里拿到“应该有哪些关键帧”，解完逐个核对，缺哪一段就只补哪一段。
+"""
+import re
+import time
+
+import numpy as np
+
+from .ffmpeg import IS_WIN, run, stream
+
+MAX_GAP = .6         # 相邻两张图最多隔几秒，超过就补
+GRID = .25           # 补的时候每隔几秒取一张
+
+# 画面里的几块区域，单位是 1080p 的像素：(从哪边量, x, y, 宽, 高)
+AREAS = {
+    "feed": ("right", -740, 92, 720, 280),       # 右上角的击杀提示
+    "score": ("middle", -180, 28, 360, 44),      # 比分和倒计时
+    "ammo": ("middle", 280, 995, 160, 60),       # 子弹数
+    "aim": ("middle", -120, 420, 240, 240),      # 准星周围
+    "full": None,                                # 整个画面
+}
+# 几块区域拼成一张小图：(总宽, 总高, [(区域, 宽, 高, 放在 x, 放在 y)], 像素格式)
+CUT = (360, 526, [("feed", 360, 280, 0, 0), ("score", 360, 44, 0, 280),
+                  ("full", 360, 202, 0, 324)], "yuv420p")
+SCAN = (720, 460, [("feed", 720, 280, 0, 0), ("full", 320, 180, 0, 280),
+                   ("score", 360, 44, 320, 280), ("ammo", 160, 60, 320, 324)], "yuv444p")
+KILL = (720, 580, [("feed", 720, 280, 0, 0), ("full", 480, 270, 0, 280),
+                   ("aim", 240, 240, 480, 280), ("ammo", 160, 60, 480, 520)], "yuv444p")
+
+CPU = ["-threads", "4"]
+GPU = [["-hwaccel", "cuda"], ["-hwaccel", "d3d11va"]]
+_unusable = set()    # 这台电脑上用不了的显卡解码方式
+
+
+def part(img, sheet, name):
+    """从拼图里取出一块"""
+    for n, w, h, x, y in sheet[2]:
+        if n == name:
+            return img[y:y + h, x:x + w]
+    raise KeyError(name)
+
+
+def feed360(img, sheet):
+    """击杀提示那一块，统一成识别用的 360x280"""
+    a = part(img, sheet, "feed")
+    if a.shape[1] == 360:
+        return a
+    return ((a[:, ::2].astype(np.uint16) + a[:, 1::2] + 1) >> 1).astype(np.uint8)
+
+
+def graph(info, sheet, first="", last="format=rgb24"):
+    """裁出几块区域、缩小、拼成一张图的滤镜"""
+    u = info["h"] / 1080.0
+
+    def even(v):
+        return int(round(v)) // 2 * 2
+    n = len(sheet[2])
+    # 坏掉的帧会带着乱写的颜色信息，先统一，免得滤镜中途罢工
+    out = ["[0:v:0]%ssetparams=range=%s:color_primaries=bt709:color_trc=bt709:colorspace=bt709,"
+           "split=%d%s" % (first, info["range"], n, "".join("[a%d]" % i for i in range(n)))]
+    for i, (name, w, h, _, _) in enumerate(sheet[2]):
+        crop = ""
+        if AREAS[name]:
+            side, x, y, bw, bh = AREAS[name]
+            x0 = (info["w"] if side == "right" else info["w"] / 2.0) + x * u
+            crop = "crop=%d:%d:%d:%d," % (even(bw * u), even(bh * u), max(0, even(x0)), even(y * u))
+        out.append("[a%d]%sscale=%d:%d:flags=area:in_color_matrix=bt709,format=%s[b%d]"
+                   % (i, crop, w, h, sheet[3], i))
+    out.append("%sxstack=inputs=%d:fill=black:layout=%s,showinfo=checksum=0,%s[o]" % (
+        "".join("[b%d]" % i for i in range(n)), n,
+        "|".join("%d_%d" % (x, y) for _, _, _, x, y in sheet[2]), last))
+    return ";".join(out)
+
+
+# ---------------------------------------------------------------- 文件信息
+def packets(path, opt, extra=()):
+    """不解码，只列出数据包：[(第几路, 解码时间, 显示时间, 是不是关键帧)]，单位秒"""
+    _, out, _ = run(["-v", "error", "-copyts"] + list(opt) + ["-i", path, "-map", "0:v:0"] +
+                    list(extra or ["-c", "copy"]) + ["-f", "framecrc", "-"])
+    tb = re.search(r"#tb 0: (\d+)/(\d+)", out)
+    k = int(tb.group(1)) / int(tb.group(2)) if tb else 1.0
+    rows = []
+    for x in out.splitlines():
+        if x and x[0] != "#":
+            c = [y.strip() for y in x.split(",")]
+            flag = next((int(y[2:], 16) for y in c[6:] if y.startswith("F=")), 1)
+            rows.append((int(c[0]), int(c[1]) * k, int(c[2]) * k, bool(flag & 1)))
+    return rows
+
+
+def probe(path):
+    _, _, err = run(["-i", path])
+    v = re.search(r"Stream #0:\d+.*?Video: (\w+).*", err)
+    d = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
+    m = re.search(r"\b(\d{3,5})x(\d{3,5})\b", v.group(0)) if v else None
+    if not (m and d):
+        raise RuntimeError("读不出视频信息: " + err.strip()[-120:])
+    fps = re.search(r"([\d.]+) fps", v.group(0))
+    dur = int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3))
+    # 有 B 帧时，ffmpeg 的“只读关键帧”会把时间算错一两帧，这种文件改用完整读取
+    off = [p - q for _, q, p, _ in packets(path, ["-t", "1.5"])]
+    end = [p for _, _, p, _ in packets(path, ["-ss", "%.2f" % max(dur - 4, 0)])]
+    return dict(codec=v.group(1), w=int(m.group(1)), h=int(m.group(2)), dur=dur,
+                end=max(end) if end else dur, fps=float(fps.group(1)) if fps else 0.0,
+                range="pc" if "(pc" in v.group(0) else "tv",
+                fast=["-discard:v", "nokey"] if off and max(off) - min(off) < .002 else [])
+
+
+def key_index(path, info):
+    """文件索引里的关键帧：(显示时间, 解码时间, 数据完好吗)。
+
+    正常的 H.264 关键帧里只有参数和完整画面。坏掉的那几秒，数据是错位的，
+    会混进别的帧的碎片，用这一点不解码就能认出来。前后 1 秒内有坏的也不要。"""
+    extra = None
+    if info["codec"] == "h264":
+        extra = ["-map", "0:v:0", "-c", "copy", "-bsf:v:1", "filter_units=remove_types=5-9|12"]
+    rows = packets(path, info["fast"], extra)
+    if extra and not rows:
+        rows = packets(path, info["fast"])
+    keys = sorted((p, q) for s, q, p, k in rows if s == 0 and k)
+    if not keys:
+        return np.zeros(0), np.zeros(0), np.zeros(0, bool)
+    pts, dts = np.array(keys).T
+    foreign = np.array(sorted(p for s, _, p, _ in rows if s == 1))
+    ok = np.ones(len(pts), bool)
+    if len(foreign):
+        near = foreign[np.min(np.abs(foreign[:, None] - pts[None]), 1) < .002]   # 只看关键帧里的碎片
+        for f in near:
+            ok &= np.abs(pts - f) > 1.0
+    return pts, dts, ok
+
+
+# ---------------------------------------------------------------- 解码
+def ways(info, dense):
+    """按先后顺序，这个文件可以用哪几种办法解码"""
+    gpu = [w for w in GPU if w[1] not in _unusable] if IS_WIN else []
+    if info["codec"] == "h264" and not dense:
+        return [CPU] + gpu
+    return gpu + [CPU]
+
+
+def decode(path, info, sheet, way, a, b, dense, on_frame):
+    """从 a 秒解到 b 秒。dense=False 只解关键帧；True 每隔 GRID 秒取一张"""
+    opt = list(way)
+    if not dense:
+        opt += info["fast"]
+        if way is CPU or not info["fast"]:
+            opt += ["-skip_frame", "nokey"]
+    first, limit = "", b - a + .6
+    if dense:                       # 从 a 前面最近的关键帧开始解，再由滤镜掐头去尾
+        first, limit = "trim=end=%.3f,fps=%g:start_time=%.4f," % (b + .3, 1 / GRID, a), b - a + 15
+    n, why, tail = stream(
+        ["-copyts"] + opt + ["-noaccurate_seek", "-seek_timestamp", "1", "-ss", "%.4f" % (a + .001),
+                             "-t", "%.3f" % limit, "-i", path,
+                             "-filter_complex", graph(info, sheet, first), "-map", "[o]",
+                             "-fps_mode", "passthrough", "-f", "rawvideo", "-"],
+        sheet[:2], on_frame, idle=40, total=max(120, 4 * (b - a)))
+    if n == 0 and way[0] == "-hwaccel" and any(
+            "No device available" in x or "Device creation failed" in x for x in tail):
+        _unusable.add(way[1])
+    return n, why, tail
+
+
+class Reading:
+    """读一个录像的结果"""
+
+    def __init__(self):
+        self.times = []          # 收到的每张图的时间（按收到的先后）
+        self.keys = self.dts = np.zeros(0)      # 可以当剪切点的关键帧
+        self.start = 0.0         # 从这里开始画面是好的
+        self.holes = []          # 始终没读到的几段 [(从, 到)]
+        self.steps = []          # 试过什么办法、解出几张，方便查问题
+
+
+def fetch(path, info, sheet, want, dense, take, res, stop_at):
+    """把 want 里的时间点都取到。没取到的那几段换办法、对半切，再试。"""
+    want = np.asarray(want, float)
+    got = np.zeros(len(want), bool)
+    tol = GRID * .45 if dense else .003
+
+    def on_frame(t, img):
+        i = int(np.searchsorted(want, t))
+        if i == len(want) or (i and t - want[i - 1] < want[i] - t):
+            i -= 1
+        if abs(want[i] - t) <= tol and not got[i]:
+            got[i] = True
+            take(t, img)
+
+    def missing(lo, hi):
+        """lo..hi 里连着缺、而且空档太大的几段"""
+        out, i = [], lo
+        while i < hi:
+            if got[i]:
+                i += 1
+                continue
+            j = i
+            while j < hi and not got[j]:
+                j += 1
+            if want[min(j, len(want) - 1)] - want[max(i - 1, 0)] > MAX_GAP:
+                out.append((i, j))
+            i = j
+        return out
+
+    todo = [(0, len(want), 0, 0)]              # (从, 到, 用第几种办法, 对半切过几次)
+    while todo and time.monotonic() < stop_at and len(res.steps) < 60:
+        lo, hi, w, halves = todo.pop(0)
+        how = ways(info, dense)
+        if w >= len(how):
+            if halves < 4 and hi - lo >= 4:
+                mid = (lo + hi) // 2
+                todo[:0] = [(lo, mid, 0, halves + 1), (mid, hi, 0, halves + 1)]
+            continue
+        before, t0 = int(got[lo:hi].sum()), time.monotonic()
+        n, why, tail = decode(path, info, sheet, how[w], want[lo], want[hi - 1], dense, on_frame)
+        new = int(got[lo:hi].sum()) - before
+        res.steps.append(dict(how=" ".join(how[w]), dense=dense, a=round(float(want[lo]), 2),
+                              b=round(float(want[hi - 1]), 2), want=hi - lo - before, new=new, why=why,
+                              sec=round(time.monotonic() - t0, 1), log=tail[-3:] if new < hi - lo - before else []))
+        if new == 0:
+            todo.insert(0, (lo, hi, w + 1, halves))
+        else:
+            todo[:0] = [(i, j, 0, halves) for i, j in missing(lo, hi)]
+    return got
+
+
+def gaps(times, start, end):
+    """start..end 之间哪几段没有图。结尾那一小段更严，最后一杀常常就在那里。"""
+    t = np.array(sorted([start] + [x for x in times if start <= x <= end] + [end]))
+    return [(float(a), float(b)) for a, b in zip(t, t[1:]) if b - a > (.3 if b == end else MAX_GAP)]
+
+
+def read(path, info, sheet, sink, seconds=420):
+    """读完整个录像，每张图调用一次 sink(时间, 图)。返回 Reading。"""
+    res, stop_at = Reading(), time.monotonic() + seconds
+    pts, dts, ok = key_index(path, info)
+
+    def take(t, img):
+        res.times.append(float(t))
+        sink(float(t), img)
+
+    end = info["end"]
+    good = pts[ok]
+    res.start = float(good[0]) if len(good) else 0.0
+    got = np.zeros(len(good), bool)
+    if len(good) > 3 and float(np.median(np.diff(good))) <= MAX_GAP:
+        got = fetch(path, info, sheet, good, False, take, res, stop_at)
+        if got.any():                             # 坏掉的那段末尾，常有看着完好却解不出来的
+            res.start = float(good[got][0])
+    # 没有关键帧、或者怎么都解不出来的地方，把那一段完整解一遍
+    spans = []
+    for a, b in gaps(res.times, res.start, end):
+        if spans and a - spans[-1][1] < 3:
+            spans[-1][1] = b
+        else:
+            spans.append([a, b])
+    for a, b in spans:
+        grid = np.arange(a, b - .02, GRID)
+        if len(grid):
+            fetch(path, info, sheet, grid, True, take, res, stop_at)
+    res.holes = gaps(res.times, res.start, end)
+    if len(good) and not got.any():               # 关键帧太稀，走的是完整解码：索引里的关键帧照样能用来剪
+        got[:] = True
+    res.keys, res.dts = good[got], dts[ok][got]
+    return res
+
+
+# ---------------------------------------------------------------- 花屏
+def broken(thumb):
+    """这张缩小的整屏画面是不是花的：整列被拖成竖条，一片死灰，或者一大片纯绿"""
+    h, w = thumb.shape[:2]
+    c = thumb[int(h * .14):int(h * .86), int(w * .03):int(w * .97)].astype(np.float32)
+    if ((c[..., 1] > 110) & (c[..., 0] < 60) & (c[..., 2] < 60)).mean() > .15:
+        return True
+    g = c.mean(-1)
+    if g.std() < 3:
+        return bool(110 < g.mean() < 146)
+    down, across = np.abs(np.diff(g, axis=0)).mean(), np.abs(np.diff(g, axis=1)).mean()
+    return bool(down < .45 * (across + .3))
