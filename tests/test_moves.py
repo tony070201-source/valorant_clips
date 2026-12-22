@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+"""怎么打的：子弹数、开了几枪、镜头甩了多少度。"""
+import numpy as np
+import pytest
+
+import fake
+from clipper import moves
+
+W, H = 480, 270
+
+
+def view(yaw, pitch=0.0, seed=4):
+    """站在一个贴满杂色方块的圆筒里，朝 yaw、pitch（度）看出去的画面，加上不会动的小地图和手里的枪"""
+    rng = np.random.default_rng(seed)
+    wall = rng.integers(20, 230, (60, 180))                   # 每 2 度一块
+    f = H * 8 / 9 / np.tan(np.radians(moves.FOV / 2))
+    x, y = np.meshgrid(np.arange(W) - W / 2 + .5, np.arange(H) - H / 2 + .5)
+    p = np.radians(pitch)
+    up, front = y * np.cos(p) + f * np.sin(p), f * np.cos(p) - y * np.sin(p)
+    a, b = np.degrees(np.arctan2(x, front)) + yaw, np.degrees(np.arctan2(up, np.hypot(x, front)))
+    img = wall[np.clip(((b + 60) / 2).astype(int), 0, 59), (a / 2).astype(int) % 180]
+    img[5:100, 5:105] = 90                                    # 小地图
+    img[170:, 300:420] = 60                                   # 枪
+    return np.repeat(img[..., None], 3, 2).astype(np.uint8)
+
+
+@pytest.mark.parametrize("yaw, pitch", [(0, 0), (.5, 0), (3, 0), (-8, 1), (15, -2), (0, -3)])
+def test_measures_how_far_the_view_turned(yaw, pitch):
+    got = moves.turns([view(10), view(10 + yaw, pitch)])[0]
+    assert abs(got[0] - yaw) < .35 and abs(got[1] - pitch) < .35
+
+
+def test_works_on_a_16_to_10_screen_too():
+    lens = moves.Lens(480, 300)
+    assert lens.x.max() < 480 and lens.y.max() < 300
+
+
+@pytest.mark.parametrize("n", [0, 1, 2, 5, 7, 8, 10, 11, 12, 21, 24, 25, 30])
+def test_reads_the_ammo(n):
+    assert moves.bullets(fake.ammo(n).astype(np.uint8)) == n
+
+
+def test_nothing_to_read_with_a_knife_in_hand():
+    assert moves.bullets(np.full((60, 160, 3), 90, np.uint8)) is None
+
+
+def test_every_bullet_less_is_a_shot():
+    t = np.arange(40) / 60
+    assert moves.shots(t, [25] * 10 + [24] * 6 + [23] * 24) == [t[10], t[16]]
+    assert moves.shots(t, [25] * 10 + [7] + [25] * 29) == []            # 只有一张读错，不算
+    assert moves.shots(t, [5] * 10 + [25] * 30) == []                   # 换弹
+    assert moves.shots(t, [25] * 10 + [None] * 5 + [23] * 25) == pytest.approx([t[9] + .05, t[15]])
+
+
+def test_which_shot_was_deadly():
+    assert moves.deadly([1.0, 5.0], 5.12) == (5.0, 1)                   # 前面那枪隔了很久，不算连着
+    assert moves.deadly([4.7, 4.8, 4.9, 5.0], 5.12) == (5.0, 4)
+    assert moves.deadly([4.8, 4.9, 5.0], 5.02) == (4.9, 2)              # 打中到出现提示要一小会儿
+    assert moves.deadly([1.0], 5.12) is None and moves.deadly([], 5.0) is None
+
+
+def turning(per_frame):
+    """每一帧转了几度，最后一帧开枪。返回 swing 的参数"""
+    d = np.zeros((len(per_frame), 2))
+    d[:, 0] = per_frame
+    t = np.arange(1, len(per_frame) + 1) / 60
+    return t, d, t[-1]
+
+
+def test_a_flick():
+    deg, sec, speed = moves.swing(*turning([0] * 30 + [4, 8, 8, 8, 4] + [0, 0, 6]))
+    assert deg == pytest.approx(32, abs=.1)                             # 开枪那一帧的 6 度是后坐力，不算
+    assert sec < .12 and speed == pytest.approx(480, abs=1)
+
+
+def test_a_short_pause_before_the_shot_still_counts():
+    assert moves.swing(*turning([0] * 20 + [10, 10, 10] + [0] * 8 + [0]))[0] == pytest.approx(30, abs=.1)
+
+
+def test_holding_still_is_not_a_flick():
+    assert moves.swing(*turning([0.01] * 40)) == (0.0, 0.0, 0.0)
+    slow = moves.swing(*turning([.6] * 40))                             # 慢慢扫过去：角度不小，但不快
+    assert slow[2] < 50
