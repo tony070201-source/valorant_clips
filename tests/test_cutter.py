@@ -72,6 +72,15 @@ def test_the_end_of_a_won_round_is_kept():
     assert cutter.segments([([20.0], False)], KEYS, 80.0, changes=[30.0]) == [[14.0, 33.5]]
 
 
+def test_says_why_nothing_was_cut():
+    def why(*kills, **more):
+        r = dict(kills=[dict(early=e) for e in kills], holes=[], damaged=[], start=0.0)
+        return highlights.why_not(dict(r, **more), more.get("found", []))
+    assert "没认出" in why() and "没录到" in why(True, True) and "有 2 次击杀" in why(True, False)
+    assert "坏掉" in why(False, found=["3k"])
+    assert why(False, start=54.0).endswith("原片有 54 秒是坏的或没读到")
+
+
 def test_never_cuts_from_the_damaged_part(damaged, place):
     r, kills = place.examine(damaged)
     found, segs, _, _ = highlights.plan(r, True, place.conf)
