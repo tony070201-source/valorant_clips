@@ -1,15 +1,20 @@
 # -*- coding: utf-8 -*-
 """没改过名的录像里，哪些算高光。"""
+import pytest
+
 from clipper import files, pick
+from clipper.enemy import Foe
 from clipper.killfeed import Kill
 from clipper.moves import Move
 
-CONF = dict(files.DEFAULTS, flick_degrees=20)
+CONF = files.DEFAULTS
 
 
-def kill(t, gun="vandal", headshot=True, fired=5, degrees=2.0, speed=20.0, number=0):
+def kill(t, gun="vandal", headshot=False, fired=5, degrees=2.0, speed=20.0, number=0, first=None, foe=None):
+    """一次普通的击杀：连开五枪，没甩枪，没爆头"""
     k = Kill(t, number=number, gun=gun, headshot=headshot)
-    k.move = Move(t - .1, fired, degrees, .1, speed)
+    k.move = Move(t - .1, t - .5 if first is None else first, fired, degrees, .1, speed)
+    k.foe = foe
     return k
 
 
@@ -17,62 +22,120 @@ def kinds(kills, conf=CONF, changes=(), named=False, name="Valorant 2026.01.01 -
     return [s.kind for s in pick.scenes(name, named, kills, list(changes), conf)]
 
 
-def test_three_kills_in_a_round():
-    a = [kill(10), kill(20), kill(30, number=3)]
-    assert kinds(a) == ["3k"] and kinds(a[:2]) == []
+def slow(n):
+    """一回合 n 杀，每 20 秒一个，都很普通"""
+    return [kill(10 + 20 * i, number=i + 1 if i > 1 else 0) for i in range(n)]
 
 
-def test_three_kills_can_be_required_to_be_quick():
-    a = [kill(10), kill(40), kill(44, number=3), kill(48, number=4)]
-    assert kinds(a, dict(CONF, many_seconds=10)) == ["4k"]
-    assert kinds(a, dict(CONF, many_seconds=5)) == []
-    b = [kill(10, fired=1), kill(40), kill(44, number=3)]      # 不够快，但里面有一枪爆头
-    assert kinds(b, dict(CONF, many_seconds=10)) == ["1tap"]
+def test_three_ordinary_kills_are_not_enough():
+    assert kinds(slow(3)) == [] and kinds(slow(2)) == []
+    assert kinds(slow(3), dict(CONF, plain_3k=True)) == ["3k"]
+    assert kinds(slow(4)) == ["4k"] and kinds(slow(5)) == ["5k"]
+
+
+@pytest.mark.parametrize("last", [
+    kill(50, number=3, headshot=True, fired=1),                       # 一枪爆头
+    kill(50, number=3, degrees=35, speed=400),                        # 甩枪
+    kill(31.5, number=3),                                             # 1.5 秒里连着两个
+    kill(50, number=3, gun="operator", foe=Foe(.2, 30, 40, 5, None)),     # 难打的狙
+])
+def test_three_kills_with_something_special(last):
+    assert kinds(slow(2) + [last]) == ["3k"]
+
+
+def test_three_kills_in_a_few_seconds():
+    a = [kill(10), kill(14), kill(18, number=3)]                      # 两两都隔 4 秒，但 8 秒里有三个
+    assert kinds(a) == ["3k"]
+    assert kinds([kill(10), kill(16), kill(22, number=3)]) == []
+
+
+def test_three_kills_two_of_them_in_one_spray():
+    a = [kill(10, first=9.5, fired=4), kill(13, first=9.5, fired=20), kill(50, number=3)]
+    assert kinds(a) == ["3k"]
+
+
+def test_spraying_from_one_to_the_next():
+    one, two = kill(10, first=9.5, fired=4), kill(13, first=9.5, fired=20)
+    assert kinds([one, two]) == ["transfer"]
+    assert kinds([kill(10), kill(13)]) == []                          # 中间松过手
+    assert kinds([one, kill(13, first=9.5, fired=20, gun="ghost")]) == []
+    tap = kill(10, first=9.9, fired=1, headshot=True)
+    assert kinds([tap, kill(13, first=9.9, fired=20)]) == ["transfer"]           # 同一段不剪两遍
+
+
+def test_two_with_one_bullet():
+    a, b = kill(10, gun="operator", fired=0), kill(10, gun="operator", fired=0)
+    assert kinds([a, b]) == ["collateral"]
+    assert kinds([a, kill(13, gun="operator", fired=0)]) == []
+    a, b = kill(10, first=9.8, fired=2), kill(10, first=9.8, fired=2)
+    assert kinds([a, b]) == ["collateral"]
+    b.move = b.move._replace(shot=9.95)                               # 同时出现的提示，但不是同一发
+    assert kinds([a, b]) != ["collateral"]
 
 
 def test_one_tap_is_one_bullet_and_a_headshot():
-    assert kinds([kill(10, fired=1)]) == ["1tap"]
-    assert kinds([kill(10, fired=2)]) == []
-    assert kinds([kill(10, fired=0)]) == []                    # 看不清开了几枪，不乱算
-    assert kinds([kill(10, fired=1, headshot=False)]) == []
+    assert kinds([kill(10, fired=1, headshot=True)]) == ["1tap"]
+    assert kinds([kill(10, fired=2, headshot=True)]) == []
+    assert kinds([kill(10, fired=0, headshot=True)]) == []            # 看不清开了几枪，不乱算
+    assert kinds([kill(10, fired=1)]) == []
     for gun in ("operator", "outlaw", "bucky", "knife", ""):
-        assert kinds([kill(10, fired=1, gun=gun)]) == []
-    assert kinds([kill(10, fired=1)], dict(CONF, one_tap=False)) == []
+        assert kinds([kill(10, fired=1, headshot=True, gun=gun)]) == []
+    assert kinds([kill(10, fired=1, headshot=True)], dict(CONF, one_tap=False)) == []
 
 
-def test_sniper_kills_only_when_asked_for():
-    a = [kill(10, gun="operator", headshot=False, fired=1), kill(20, gun="marshal", fired=2)]
-    assert kinds(a) == [] and kinds(a, dict(CONF, snipe=True)) == ["snipe"]
-    a[1].move = None                                             # 看不清开了几枪
-    assert kinds(a, dict(CONF, snipe=True)) == ["snipe", "snipe"]
-
-
-def test_a_flick_is_far_fast_and_not_a_spray():
+def test_every_large_flick_counts():
     assert kinds([kill(10, degrees=35, speed=400, fired=1)]) == ["flick"]
-    assert kinds([kill(10, gun="operator", headshot=False, degrees=35, speed=400, fired=1)]) == ["flick"]
-    assert kinds([kill(10, degrees=35, speed=400, fired=2)]) == ["flick"]
-    assert kinds([kill(10, degrees=35, speed=100, fired=2)]) == []
-    assert kinds([kill(10, degrees=12, speed=400, fired=2)]) == []
-    assert kinds([kill(10, degrees=35, speed=400, fired=9)]) == []
-    assert kinds([kill(10, degrees=35, speed=400, fired=0)]) == []
-    small = [kill(10, degrees=12, speed=150, fired=2)]           # 想要小一点的也算，速度的要求跟着变
-    assert kinds(small) == [] and kinds(small, dict(CONF, flick_degrees=10)) == ["flick"]
+    assert kinds([kill(10, degrees=35, speed=400, fired=9)]) == ["flick"]
+    assert kinds([kill(10, degrees=35, speed=60, fired=9)]) == []     # 慢慢转过去的不算
+    assert kinds([kill(10, degrees=35, speed=400, fired=0)]) == []    # 不知道哪一枪打中的
+
+
+def test_a_small_flick_needs_one_or_two_bullets():
+    assert kinds([kill(10, degrees=12, speed=150, fired=2)]) == ["flick"]
+    assert kinds([kill(10, degrees=12, speed=150, fired=3)]) == []
+    assert kinds([kill(10, degrees=8, speed=400, fired=1)]) == []
+    assert kinds([kill(10, degrees=12, speed=60, fired=1)]) == []
+
+
+def test_flicks_with_a_scope_are_judged_differently():
+    easy, hard = Foe(.45, 4, 5, 8, None), Foe(.3, 33, 50, 8, None)
+    assert kinds([kill(10, gun="operator", degrees=35, speed=400, fired=1, foe=easy)]) == []
+    assert kinds([kill(10, gun="operator", fired=1, foe=hard)]) == ["snipe"]
+    assert kinds([kill(10, gun="operator", fired=1, foe=easy)], dict(CONF, snipe_points=0)) == ["snipe"]
+    assert kinds([kill(10, gun="operator", fired=1)]) == []           # 没有画面可看
+
+
+def test_what_makes_a_sniper_kill_hard():
+    base = Foe(.4, 15, 20, 4, None)
+    p = pick.difficulty(base)
+    assert p < pick.difficulty(base._replace(seen=.25))               # 露头更短
+    assert p < pick.difficulty(base._replace(aimed=28))               # 追得更远
+    assert p < pick.difficulty(base._replace(speed=50))               # 跑得更快
+    assert p < pick.difficulty(base._replace(size=2))                 # 更小
+    assert pick.difficulty(base._replace(blind=.8)) == pytest.approx(p + 20)     # 刚被闪过
+    assert pick.difficulty(base._replace(blind=1.5)) == p             # 早就看得见了
+    assert pick.difficulty(base._replace(seen=1.2, blind=.3)) > pick.difficulty(base._replace(seen=1.2)) + 40
+    assert pick.difficulty(base._replace(seen=.02)) < pick.difficulty(base._replace(seen=.1))    # 短得不可能
+    assert pick.difficulty(Foe(0, 0, 0, 0, None)) == 100              # 根本看不见他
+    assert pick.difficulty(Foe(1.5, 0, 0, 9, None)) == 0
+    assert pick.difficulty(Foe(1.5, 30, 0, 9, None)) == pytest.approx(16)        # 早看见了，慢慢追过去的
 
 
 def test_several_scenes_in_one_recording():
-    a = [kill(10, fired=1), kill(50), kill(55), kill(60, number=3), kill(120, degrees=40, speed=500, fired=1)]
+    tap, flick = kill(10, fired=1, headshot=True), kill(120, degrees=40, speed=500, fired=1)
+    a = [tap, kill(50), kill(55), kill(60, number=3), kill(65, number=4), flick]
     found = pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, a, [30.0, 90.0], CONF)
-    assert [(s.kind, s.short) for s in found] == [("1tap", True), ("3k", False), ("flick", True)]
-    assert pick.label(found) == "3k + 1tap + flick"
+    assert [(s.kind, s.short) for s in found] == [("1tap", True), ("4k", False), ("flick", True)]
+    assert pick.label(found) == "4k + 1tap + flick"
 
 
 def test_a_named_recording_follows_its_name():
-    a = [kill(10), kill(20), kill(30, number=3), kill(100, fired=1)]
+    a = slow(3) + [kill(100, fired=1)]
     assert kinds(a, named=True, name="Valorant 2026.01.01 jett 3k") == ["3k"]
     assert kinds(a, named=True, name="Valorant 2026.01.01 jett 1tap") == ["1k"]       # 最后有击杀的那一回合
 
 
 def test_what_was_not_recorded_is_not_a_scene():
-    k = kill(0, fired=1)
+    k = kill(0, fired=1, headshot=True)
     k.early = True
     assert kinds([k]) == []

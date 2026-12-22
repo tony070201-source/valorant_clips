@@ -2,6 +2,7 @@
 """整个程序：双击以后从头跑到尾。"""
 import csv
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -37,7 +38,7 @@ def home(tmp_path, match, monkeypatch):
         f.unlink()
     monkeypatch.setattr(cli, "RESERVE_GB", 0)
     monkeypatch.setattr(files, "CONFIG", str(tmp_path / "local_config.json"))
-    files.remember(store=str(tmp_path / "_scan"))
+    (tmp_path / "local_config.json").write_text(json.dumps(dict(store=str(tmp_path / "_scan"))), encoding="utf-8")
     return tmp_path
 
 
@@ -83,10 +84,8 @@ def test_everything(home, monkeypatch, capsys):
 def test_asks_what_to_cut(home, monkeypatch):
     clips, _ = start(monkeypatch, home, answers=["1"])
     assert clips == ["Valorant 2026.01.01 jett 3k - highlight.mp4"]
-    clips, _ = start(monkeypatch, home, answers=["", "五秒", "5", "", ""])      # 3 杀要在 5 秒之内：这个是 6 秒
-    assert [n for n in clips if "3k.mp4" in n] == [] and len(clips) == 2
-    assert files.settings()["many_seconds"] == 5                        # 记住了，下次直接回车
-    assert files.settings()["flick_degrees"] == files.DEFAULTS["flick_degrees"]
+    clips, _ = start(monkeypatch, home, answers=[""])                   # 直接回车就是全部
+    assert len(clips) == 3
 
 
 def test_one_recording_dropped_on_the_program(home, monkeypatch):
