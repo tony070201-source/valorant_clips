@@ -27,8 +27,8 @@ AREAS = {
     "full": None,                                # 整个画面
 }
 # 几块区域拼成一张小图：(总宽, 总高, [(区域, 宽, 高, 放在 x, 放在 y)])
-# 剪的时候和扫描的时候，击杀提示和比分用的是同样的画面，扫描测出来的结果才算数
-CUT = (720, 482, [("feed", 720, 280, 0, 0), ("score", 360, 44, 360, 280), ("full", 360, 202, 0, 280)])
+# SCAN 每零点几秒一张，KILL 是击杀前后每秒 60 张，CHECK 用来检查成品有没有花屏
+CHECK = (360, 202, [("full", 360, 202, 0, 0)])
 SCAN = (720, 460, [("feed", 720, 280, 0, 0), ("full", 320, 180, 0, 280),
                    ("score", 360, 44, 320, 280), ("ammo", 160, 60, 320, 324)])
 KILL = (720, 580, [("feed", 720, 280, 0, 0), ("full", 480, 270, 0, 280),
@@ -65,9 +65,9 @@ def graph(info, sheet, first="", last="format=rgb24"):
             crop = "crop=%d:%d:%d:%d," % (even(bw * u), even(bh * u), max(0, even(x0)), even(y * u))
         out.append("[a%d]%sscale=%d:%d:flags=area:in_color_matrix=bt709,format=yuv444p[b%d]"
                    % (i, crop, w, h, i))
-    out.append("%sxstack=inputs=%d:fill=black:layout=%s,showinfo=checksum=0,%s[o]" % (
-        "".join("[b%d]" % i for i in range(n)), n,
-        "|".join("%d_%d" % (x, y) for _, _, _, x, y in sheet[2]), last))
+    stack = "" if n == 1 else "xstack=inputs=%d:fill=black:layout=%s," % (
+        n, "|".join("%d_%d" % (x, y) for _, _, _, x, y in sheet[2]))
+    out.append("%s%sshowinfo=checksum=0,%s[o]" % ("".join("[b%d]" % i for i in range(n)), stack, last))
     return ";".join(out)
 
 
