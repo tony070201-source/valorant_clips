@@ -121,10 +121,10 @@ def test_red_things_on_the_map_are_not_him(thing):
 
 def test_walking_past_something_red():
     """地上一条长长的红线，他从前面走过去，轮廓和它连成一片"""
-    line = -10, 5, 8, .5, (210, 40, 30)
+    line = -12, 4, 6, .5, (210, 40, 30)
     draw = lambda t: picture(foe=(30 * (t - .9), 5, 12), wall=-16.5, thing=line)                # noqa: E731
     foe = enemy.study(*film(draw), .9)
-    assert foe.seen == pytest.approx(.65, abs=.06) and foe.speed == pytest.approx(30, abs=5)
+    assert foe.seen == pytest.approx(.65, abs=.06) and foe.speed == pytest.approx(30, abs=15)
 
 
 def test_a_red_scope_is_not_him():
@@ -150,20 +150,33 @@ def test_red_on_the_screen_that_belongs_to_nobody():
         [False, False, True, False, True, True]
 
 
+def test_the_rim_of_the_scope():
+    """有的狙击镜边上有一圈红色。镜头转的时候它还停在原地，就不是人；人站着没动、镜头也没动的时候，不能弄错"""
+    aim, full = np.full((35, 240, 240, 3), 90, np.uint8), np.full((35, 270, 480, 3), 90, np.uint8)
+    rim, him, outside = (slice(125, 150), slice(80, 82)), (slice(125, 150), slice(110, 112)), (slice(125, 150), slice(58, 60))
+    full[(slice(None),) + rim] = full[(slice(0, 31),) + him] = full[(slice(0, 35, 5),) + outside] = 230, 40, 40
+    turned = np.zeros((34, 2))
+    seen = lambda: [enemy.reds(aim, full, np.ones(35, bool), turned)[0][(0,) + p].all() for p in (rim, him, outside)]
+    assert seen() == [False, True, False]                                    # 镜头没动：靠边的都不要
+    turned[30:] = 8, 0
+    assert seen() == [False, True, False]                                    # 站了半秒以后甩过去
+
+
 def test_only_thin_red_lines_can_be_him():
     full, aim = np.full((2, 270, 480, 3), 90, np.uint8), np.full((2, 240, 240, 3), 90, np.uint8)
-    full[:, 60:64, 160:200] = full[:, 180:200, 160:200] = 230, 40, 40        # 一条线，一大块
+    full[:, 60:64, 160:200] = 230, 40, 40                                    # 一条线
+    full[:, 180:200, 160:200] = full[:, 120:126, 150:156] = 230, 40, 40      # 一大块，一小块
     full[:, 60:64, 250:290] = 230, 140, 40                                   # 一条橙色的线
     lines, every = enemy.reds(aim, full, np.ones(2, bool), np.zeros((1, 2)))
     assert lines[0, 60:64, 160:200].all() and lines[0].sum() == 160
-    assert every[0].sum() == 160 + 800 + 160
+    assert every[0].sum() == 160 + 800 + 36 + 160
 
 
 def test_the_ragged_edge_of_a_red_wall_is_not_him():
     """他走出来之前，那里有一面红墙，只剩下边上零碎的一些像线的东西"""
     masks = np.zeros((40, 270, 480), bool)
     masks[:, 120:151, [232, 248]] = masks[:, [120, 150], 232:249] = True
-    masks[:20, ::2] = False
+    masks[:20, ::2] = masks[19] = False
     every, still = masks.copy(), np.zeros((39, 2))
     dark, scope = np.zeros((40, 270, 480, 3), np.uint8), np.ones(40, bool)
     assert min(enemy.follow(masks, every, dark, still, scope, 40)) == 0

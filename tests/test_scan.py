@@ -67,6 +67,16 @@ def test_a_kill_survives_being_saved():
     assert plain.move is None and plain.foe is None
 
 
+def test_only_sniper_kills_are_followed_back(monkeypatch):
+    shot, foe = Move(5.0, 4.9, 1, 10.0, .1, 200.0), Foe(.3, 10.0, 5.0, 4.0, None)
+    monkeypatch.setattr(scan.moves, "study", lambda *a, **kw: shot)
+    monkeypatch.setattr(scan.enemy, "study", lambda *a, **kw: foe)
+    for gun, expected in (("operator", foe), ("vandal", None)):
+        k = Kill(5.0, gun=gun)
+        scan.study(k, [(4 + i / 60, None) for i in range(80)])
+        assert k.move == shot and k.foe == expected
+
+
 def test_old_scans_with_a_damaged_start():
     """早先的扫描把坏掉的开头里偶尔解出来的一小截也算进去了，要跳过"""
     keys = [0.0, .5, 1.0] + [9.0 + i / 2 for i in range(40)]

@@ -51,12 +51,12 @@ def steady(sc, shot):
     return sc
 
 
-def solid(mask, n=5):
-    """成片的红色：放得下 n x n 的方块。轮廓是细线，放不下"""
+def solid(mask, n=5, rim=0):
+    """成片的红色：放得下 n x n 的方块。轮廓是细线，放不下。rim 是边上再多算几个像素"""
     for axis in (1, 2):
         mask = np.logical_and.reduce([np.roll(mask, -i, axis) for i in range(n)])
     for axis in (1, 2):
-        mask = np.logical_or.reduce([np.roll(mask, i, axis) for i in range(n)])
+        mask = np.logical_or.reduce([np.roll(mask, i, axis) for i in range(-rim, n + rim)])
     return mask
 
 
@@ -68,11 +68,11 @@ def reds(aim, full, sc, turned):
         red = (r > bright) & (over > more)
         return red, red & (2 * (g - b) < over)               # 后一个去掉了橙色的墙和箱子
     every, out = strong(full, 125, 50)
-    out &= ~solid(every)
     near = strong(aim, 150, 75)[1]                           # 准星周围有原来大小的，轮廓很细也看得清
     near[:, 117:124, 117:124] = False                        # 狙击镜正中间的红点
     near = near.reshape(len(aim), 60, 4, 60, 4).sum((2, 4)) >= 3
-    out[:, CY - 30:CY + 30, CX - 30:CX + 30] = near & ~solid(near)
+    out[:, CY - 30:CY + 30, CX - 30:CX + 30] = near
+    out &= ~solid(every) & ~solid(every, 9, 1)
     out[:, HUD] = False
     out[~sc] &= ~OWN_GUN
     out[sc] &= RING < 172
