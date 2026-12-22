@@ -211,7 +211,7 @@ def everything(base, conf, flags, store):
     job = highlights.Job(out, check, store, files.workdir(base, base if only_scan else out), conf)
     say = Log(os.path.join(store, "log.txt"))
     todo = [(p, True) for p in named] + [(p, False) for p in unnamed if both]
-    if not only_scan:
+    if not only_scan:                                        # 有成品的不重剪
         todo = [x for x in todo if not highlights.finished(scan.stem(x[0]), out)]
     since = time.monotonic()
     say("\n开始，共 %d 个。窗口最小化就行；想停就直接关掉，下次双击会接着做。" % len(todo))
