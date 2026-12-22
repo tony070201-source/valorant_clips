@@ -41,10 +41,10 @@ def home(tmp_path, match, monkeypatch):
     return tmp_path
 
 
-def start(monkeypatch, home, *flags, answers=()):
+def start(monkeypatch, home, *flags, answers=(), path="captures"):
     answers = list(answers)
     monkeypatch.setattr("builtins.input", lambda *_: answers.pop(0))
-    monkeypatch.setattr(sys, "argv", ["x", str(home / "captures")] + list(flags))
+    monkeypatch.setattr(sys, "argv", ["x", str(home / path)] + list(flags))
     cli.main()
     assert answers == []
     out, rows = home / "captures" / "Highlights", {}
@@ -87,6 +87,23 @@ def test_asks_what_to_cut(home, monkeypatch):
     assert [n for n in clips if "3k.mp4" in n] == [] and len(clips) == 2
     assert files.settings()["many_seconds"] == 5                        # 记住了，下次直接回车
     assert files.settings()["flick_degrees"] == files.DEFAULTS["flick_degrees"]
+
+
+def test_one_recording_dropped_on_the_program(home, monkeypatch):
+    clips, _ = start(monkeypatch, home, path="captures/Valorant/Valorant 2026.01.03 - 10.00.00.01.mp4")
+    assert clips == ["Valorant 2026.01.03 - 10.00.00.01 - 1tap.mp4"]     # 和别的成品放在一起，不用再问
+
+
+def test_only_listing_what_would_be_cut(home, monkeypatch, capsys):
+    clips, _ = start(monkeypatch, home, "--all", "--dry-run")
+    assert clips == [] and os.listdir(home / "captures") == ["Valorant"]
+    assert "没有剪" in capsys.readouterr().out
+    with open(home / "_scan" / "plan.csv", encoding="utf-8-sig", newline="") as f:
+        plan = {r["录像"]: r for r in csv.DictReader(f)}
+    assert plan["VALORANT   2026-01-02 10-00-00"]["高光"] == "3k"
+    assert plan["Valorant 2026.01.03 - 10.00.00.01"]["高光"] == "1tap"
+    assert "没有算得上高光的" in plan["Valorant 2026.01.04 - 10.00.00.01"]["不剪的原因"]
+    assert "出错" in plan["Valorant 2026.01.05 - 10.00.00.01"]["不剪的原因"]
 
 
 def test_a_second_window_waits_for_the_first(home, monkeypatch, capsys):

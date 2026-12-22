@@ -67,6 +67,12 @@ def collect(base, skip_words):
             sorted(friends, key=key))
 
 
+def home_of(path):
+    """单独一个录像属于哪个录像文件夹：成品要和别的放在一起"""
+    folder = os.path.dirname(os.path.abspath(path))
+    return os.path.dirname(folder) if os.path.basename(folder).lower() == "valorant" else folder
+
+
 def patiently(action, *args, seconds=30):
     """文件刚写完时，网盘同步、杀毒软件或资源管理器常常会占住它一小会儿。
     被占用就等一下再试，等得越来越久；超过 seconds 秒还不行才报错。"""
