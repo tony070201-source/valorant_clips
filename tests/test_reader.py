@@ -35,7 +35,7 @@ def test_damaged_start_is_skipped_and_the_rest_is_read(damaged):
     assert 4.0 <= res.start <= 5.3
     assert res.holes == [] and min(res.keys) >= res.start
     _, _, kills, changes = highlights.analyse(damaged)
-    close(kills, EXPECT)
+    close([k.time for k in kills], EXPECT)
     close(changes, [15.0])
 
 
@@ -93,7 +93,7 @@ def test_few_keyframes(tmp_path):
     info, res, seen = read(p)
     assert len(res.keys) == 2 and res.holes == []
     assert np.diff(seen).max() <= reader.MAX_GAP
-    close(highlights.analyse(p)[2], [5.0, 11.0])
+    close([k.time for k in highlights.analyse(p)[2]], [5.0, 11.0])
 
 
 def test_av1(tmp_path):
@@ -103,7 +103,7 @@ def test_av1(tmp_path):
         pytest.skip("这个 ffmpeg 不能生成 AV1：%s" % e)
     info, res, _ = read(p)
     assert info["codec"] == "av1" and res.holes == []
-    close(highlights.analyse(p)[2], [5.0])
+    close([k.time for k in highlights.analyse(p)[2]], [5.0])
 
 
 def test_broken_pictures():

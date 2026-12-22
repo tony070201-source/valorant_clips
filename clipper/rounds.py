@@ -41,16 +41,61 @@ def round_changes(ts, sc):
     return out
 
 
+def _numbered(kills):
+    """从本回合第三杀起，游戏在旁边标 III、IV、V……。按这个找出：
+    哪些击杀和前一杀肯定是同一回合，哪些肯定是一个回合的第一杀。"""
+    same, first = set(), set()
+    for i, k in enumerate(kills):
+        if k.number < 3:
+            continue
+        j, n = i, k.number - 1                             # 往前应该还有 n 杀，编号要对得上
+        while n and j and kills[j - 1].number == (n if n >= 3 else 0):
+            j, n = j - 1, n - 1
+        same.update(range(j + 1, i + 1))
+        if not n:
+            first.add(j)
+    return same, first
+
+
 def split_rounds(kills, changes):
-    """把击杀按回合分组。比分变了以后 9 秒内的击杀仍算上一回合。"""
-    if not kills:
-        return []
-    groups = [[kills[0]]]
-    for a, b in zip(kills, kills[1:]):
-        if b - a > 100 or any(a - 3 < c and b > c + 9 for c in changes):
+    """把击杀按回合分组。先信游戏标的数字，数字看不出来的再看比分：
+    比分变了以后 9 秒内的击杀仍算上一回合。"""
+    def apart(a, b):
+        return b.time - a.time > 100 or any(a.time - 3 < c and b.time > c + 9 for c in changes)
+    counted = [k for k in kills if not k.ult]
+    same, first = _numbered(counted)
+    groups = []
+    for i, k in enumerate(counted):
+        g = groups[-1] if groups else []
+        if not g:
+            new = True
+        elif i in same:
+            new = False
+        elif i in first:
+            new = True
+        elif not k.number:                                 # 该标数字却没标，说明换回合了
+            new = len(g) >= 2 or g[-1].number > 0 or apart(g[-1], k)
+        else:
+            new = g[-1].number >= k.number or apart(g[-1], k)
+        if new:
             groups.append([])
-        groups[-1].append(b)
-    return groups
+        groups[-1].append(k)
+    for k in kills:                                        # 对方大招里的那些不算数，跟着最近的一杀走
+        if k.ult:
+            near = [(abs(k.time - x.time), i) for i, g in enumerate(groups) for x in g
+                    if not apart(*sorted((k, x), key=lambda v: v.time))]
+            if near:
+                g = groups[min(near)[1]]
+                g.append(k)
+                g.sort(key=lambda v: v.time)
+            else:
+                groups.append([k])
+    return sorted(groups, key=lambda g: g[0].time)
+
+
+def count(group):
+    """这一回合录到几杀，和游戏的算法一样"""
+    return sum(not k.ult for k in group)
 
 
 def hint(name):
@@ -74,7 +119,7 @@ def choose(groups, want, named=True):
         return groups[-1]
     best = None
     for g in groups:
-        n = min(len(g), want) if want else len(g)
+        n = min(count(g), want) if want else count(g)
         if best is None or n >= best[0]:
             best = (n, g)
     return best[1]
