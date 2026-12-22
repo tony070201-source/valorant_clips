@@ -23,9 +23,10 @@ def many(group, seconds):
     return count(group) >= MANY and (not seconds or any(b - a <= seconds for a, b in zip(t, t[MANY - 1:])))
 
 
-def flick(k, degrees, speed):
-    """开枪前三分之一秒里，准星甩了至少 degrees 度，最快时每秒至少 speed 度。扫射一串才打中的不算。"""
-    return bool(k.move and k.move.degrees >= degrees and k.move.speed >= speed and k.move.fired <= 3)
+def flick(k, degrees):
+    """开枪前三分之一秒里，准星甩了至少 degrees 度，而且最快的时候 0.1 秒就能甩这么远。
+    扫射一串才打中的不算。"""
+    return bool(k.move and k.move.degrees >= degrees and k.move.speed >= 10 * degrees and k.move.fired <= 3)
 
 
 def one_tap(k):
@@ -34,8 +35,8 @@ def one_tap(k):
 
 
 def snipe(k):
-    """狙击枪一枪一个"""
-    return bool(k.move and k.move.fired == 1 and k.gun in SNIPERS)
+    """狙击枪一枪一个。开了镜常常看不见子弹数，看不清的也算"""
+    return bool(k.gun in SNIPERS and (not k.move or k.move.fired <= 1))
 
 
 def scenes(name, named, kills, changes, conf):
@@ -51,7 +52,7 @@ def scenes(name, named, kills, changes, conf):
             out.append(Scene("%dk" % count(g), g, False))
             continue
         for k in g:
-            if flick(k, conf["flick_degrees"], conf["flick_speed"]):
+            if flick(k, conf["flick_degrees"]):
                 out.append(Scene("flick", [k], True))
             elif conf["one_tap"] and one_tap(k):
                 out.append(Scene("1tap", [k], True))

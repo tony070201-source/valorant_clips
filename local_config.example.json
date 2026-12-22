@@ -12,7 +12,6 @@
   },
   "many_seconds": 0,
   "flick_degrees": 20,
-  "flick_speed": 250,
   "one_tap": true,
   "snipe": false
 }

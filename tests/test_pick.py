@@ -4,7 +4,7 @@ from clipper import files, pick
 from clipper.killfeed import Kill
 from clipper.moves import Move
 
-CONF = dict(files.DEFAULTS, flick_degrees=20, flick_speed=250)
+CONF = dict(files.DEFAULTS, flick_degrees=20)
 
 
 def kill(t, gun="vandal", headshot=True, fired=5, degrees=2.0, speed=20.0, number=0):
@@ -43,6 +43,8 @@ def test_one_tap_is_one_bullet_and_a_headshot():
 def test_sniper_kills_only_when_asked_for():
     a = [kill(10, gun="operator", headshot=False, fired=1), kill(20, gun="marshal", fired=2)]
     assert kinds(a) == [] and kinds(a, dict(CONF, snipe=True)) == ["snipe"]
+    a[1].move = None                                             # 看不清开了几枪
+    assert kinds(a, dict(CONF, snipe=True)) == ["snipe", "snipe"]
 
 
 def test_a_flick_is_far_fast_and_not_a_spray():
@@ -51,7 +53,8 @@ def test_a_flick_is_far_fast_and_not_a_spray():
     assert kinds([kill(10, degrees=35, speed=100)]) == []
     assert kinds([kill(10, degrees=12, speed=400)]) == []
     assert kinds([kill(10, degrees=35, speed=400, fired=9)]) == []
-    assert kinds([kill(10, degrees=12, speed=300, fired=2)], dict(CONF, flick_degrees=10)) == ["flick"]
+    small = [kill(10, degrees=12, speed=150, fired=2)]           # 想要小一点的也算，速度的要求跟着变
+    assert kinds(small) == [] and kinds(small, dict(CONF, flick_degrees=10)) == ["flick"]
 
 
 def test_several_scenes_in_one_recording():

@@ -18,7 +18,6 @@ DEFAULTS = {
     # 没改过名的录像里，哪些算高光
     "many_seconds": 0,              # 3 杀要在几秒之内连着打完才算，0 是一回合加起来就算
     "flick_degrees": 20,            # 开枪前准星甩多少度以上算甩枪
-    "flick_speed": 250,             # 而且最快时每秒至少多少度
     "one_tap": True,                # 一枪爆头要不要剪
     "snipe": False,                 # 狙击枪一枪一个要不要剪
 }
