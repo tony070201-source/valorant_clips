@@ -6,15 +6,13 @@ import pytest
 import fake
 from clipper import moves
 
-W, H = 480, 270
-
-
-def view(yaw, pitch=0.0, seed=4):
-    """站在一个贴满杂色方块的圆筒里，朝 yaw、pitch（度）看出去的画面，加上不会动的小地图和手里的枪"""
-    rng = np.random.default_rng(seed)
-    wall = rng.integers(20, 230, (60, 180))                   # 每 2 度一块
-    f = H * 8 / 9 / np.tan(np.radians(moves.FOV / 2))
-    x, y = np.meshgrid(np.arange(W) - W / 2 + .5, np.arange(H) - H / 2 + .5)
+def view(yaw, pitch=0.0, h=270):
+    """站在一个贴满杂色方块的圆筒里，朝 yaw、pitch（度）看出去的画面，加上不会动的小地图和手里的枪。
+    竖直方向的视角是固定的，屏幕比 16:9 方的时候左右看到的少一些"""
+    w = 480
+    wall = np.random.default_rng(4).integers(20, 230, (60, 180))      # 每 2 度一块
+    f = h * 8 / 9 / np.tan(np.radians(moves.FOV / 2))
+    x, y = np.meshgrid(np.arange(w) - w / 2 + .5, np.arange(h) - h / 2 + .5)
     p = np.radians(pitch)
     up, front = y * np.cos(p) + f * np.sin(p), f * np.cos(p) - y * np.sin(p)
     a, b = np.degrees(np.arctan2(x, front)) + yaw, np.degrees(np.arctan2(up, np.hypot(x, front)))
@@ -31,8 +29,15 @@ def test_measures_how_far_the_view_turned(yaw, pitch):
 
 
 def test_works_on_a_16_to_10_screen_too():
-    lens = moves.Lens(480, 300)
-    assert lens.x.max() < 480 and lens.y.max() < 300
+    assert moves.turns([view(10, h=300), view(18, h=300)])[0] == pytest.approx([8, 0], abs=.2)
+
+
+def test_a_flash_does_not_hide_the_turn():
+    """开枪的火光、闪光弹：亮度变了很多，转了多少还是量得出来"""
+    y, x = np.mgrid[:270, :480]
+    glow = 250 * np.exp(-((x - 250) ** 2 + (y - 130) ** 2) / 90 ** 2)[..., None]
+    lit = np.clip(view(16) * .5 + glow, 0, 255).astype(np.uint8)
+    assert moves.turns([view(10), lit])[0] == pytest.approx([6, 0], abs=.3)
 
 
 @pytest.mark.parametrize("n", [0, 1, 2, 5, 7, 8, 10, 11, 12, 21, 24, 25, 30])
@@ -57,6 +62,7 @@ def test_every_bullet_less_is_a_shot():
     assert moves.shots(T, seen((25, 10), (24, 6), (23, 9))) == [(T[9], T[10]), (T[15], T[16])]
     assert moves.shots(T, seen((25, 10), (7, 1), (25, 9))) == []        # 只有一张读错，不算
     assert moves.shots(T, seen((5, 10), (25, 9))) == []                 # 换弹
+    assert moves.shots(T, seen((30, 10), (12, 9))) == []                # 换了一把枪
     gap = moves.shots(T, seen((25, 10), (None, 5), (23, 9)))            # 没看清的时候开了两枪
     assert np.allclose(gap, [(T[9], T[12]), (T[12], T[15])])
 
@@ -64,6 +70,7 @@ def test_every_bullet_less_is_a_shot():
 def test_a_covered_digit_is_not_a_shot():
     """枪身上的花纹盖住十位，25 看成 5"""
     assert moves.shots(T, seen((25, 10), (5, 10), (25, 9))) == []
+    assert moves.shots(T, seen((25, 10), (5, 10), (24, 9))) == [(T[19], T[20])]
     assert moves.shots(T, seen((25, 10), (5, 10), (4, 10), (24, 9))) == [(T[19], T[20])]
     assert moves.shots(T, seen((10, 10), (9, 9))) == [(T[9], T[10])]
 
