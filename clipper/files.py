@@ -3,24 +3,47 @@
 import json
 import os
 import re
+import shutil
 import time
 
 UNNAMED = re.compile(r"\d{4}[.-]\d\d[.-]\d\d\s+(- )?\d\d[.-]\d\d[.-]\d\d")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG = os.path.join(ROOT, "local_config.json")            # 只留在自己电脑上，不进仓库
+
+DEFAULTS = {
+    "captures": None,               # 录像所在的文件夹，不写就用这个程序所在文件夹的上一层
+    "output": "Highlights",         # 成品放哪儿：录像文件夹里的一个文件夹名，或者完整路径
+    "skip_words": ["teammate", "friend"],                   # 名字里带这些词的不剪（队友、朋友的）
+    "timing": {},                   # 每次击杀前后留几秒，见 cutter.TIMING
+    # 没改过名的录像里，哪些算高光
+    "many_seconds": 0,              # 3 杀要在几秒之内连着打完才算，0 是一回合加起来就算
+    "flick_degrees": 20,            # 开枪前准星甩多少度以上算甩枪
+    "flick_speed": 250,             # 而且最快时每秒至少多少度
+    "one_tap": True,                # 一枪爆头要不要剪
+    "snipe": False,                 # 狙击枪一枪一个要不要剪
+}
 
 
 def settings():
-    """本机设置 local_config.json，只留在自己电脑上，不进仓库。没有就用默认值。
-
-    captures    录像所在的文件夹
-    skip_words  名字里带这些词的录像不剪（队友、朋友的）"""
-    out = {"captures": None, "skip_words": ["teammate", "friend"]}
+    """本机设置：local_config.json 里写了的用它，没写的用默认值"""
     try:
-        with open(os.path.join(ROOT, "local_config.json"), encoding="utf-8-sig") as f:
-            out.update(json.load(f))
+        with open(CONFIG, encoding="utf-8-sig") as f:
+            return dict(DEFAULTS, **json.load(f))
     except FileNotFoundError:
-        pass
-    return out
+        return dict(DEFAULTS)
+    except ValueError as e:
+        raise SystemExit("local_config.json 里有写错的地方：%s" % e)
+
+
+def remember(**changes):
+    """把窗口里选的记进 local_config.json，下次双击一直按回车就行"""
+    try:
+        with open(CONFIG, encoding="utf-8-sig") as f:
+            old = json.load(f)
+    except FileNotFoundError:
+        old = {}
+    with open(CONFIG, "w", encoding="utf-8") as f:
+        json.dump(dict(old, **changes), f, ensure_ascii=False, indent=2)
 
 
 def collect(base, skip_words):
@@ -83,8 +106,11 @@ def workdir(base, out):
             os.makedirs(d, exist_ok=True)
             if os.stat(d).st_dev == same:            # 同一个盘才能直接改名过去
                 for n in os.listdir(d):              # 上次中途关掉留下的
+                    p = os.path.join(d, n)
                     if n.endswith((".part", ".list")):
-                        remove(os.path.join(d, n))
+                        remove(p)
+                    elif re.fullmatch("[0-9a-f]{32}", n):
+                        shutil.rmtree(p, ignore_errors=True)
                 return d
         except OSError:
             continue

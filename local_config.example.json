@@ -1,4 +1,18 @@
 {
   "captures": "D:/captures",
-  "skip_words": ["teammate", "friend"]
+  "output": "Highlights",
+  "skip_words": ["teammate", "friend"],
+  "timing": {
+    "before": 6,
+    "after": 5.5,
+    "last": 6,
+    "join": 10,
+    "short_before": 3,
+    "short_after": 2
+  },
+  "many_seconds": 0,
+  "flick_degrees": 20,
+  "flick_speed": 250,
+  "one_tap": true,
+  "snipe": false
 }
