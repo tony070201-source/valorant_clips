@@ -32,7 +32,7 @@ Row = namedtuple("Row", "slot line edge reach red teal border left name face mar
 class Kill(object):
     """自己的一次击杀"""
     __slots__ = ("t", "before", "last", "number", "ult", "early", "gun", "headshot", "wall", "place",
-                 "move")
+                 "move", "foe")
 
     def __init__(self, t, before=None, last=None, number=0, ult=False, early=False,
                  gun="", headshot=False, wall=False, place=(-1, -1)):
@@ -47,6 +47,7 @@ class Kill(object):
         self.wall = wall         # 穿墙
         self.place = place       # 这条提示的 (left, border)，用来在别的图里找到它
         self.move = None         # 怎么打的：moves.Move，看不清时是 None
+        self.foe = None          # 狙击枪的击杀还有：敌人露头多久、跑多快，enemy.Foe
 
     @property
     def time(self):
