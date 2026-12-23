@@ -5,12 +5,14 @@
 没改过名的录像：4 杀以上的回合；3 杀的回合，但光凑够数不算，里面要有甩枪、连续击杀这一类，
 或者是以少打多，或者有小狙、手枪的爆头；残局；剩下的只看单独的几下：甩枪、一枪爆头、扫射转移、
 一枪双杀、难打的狙。这些剪得很短。
+录像存的多半是最后两分半，真正要的在最后，前面的回合是顺带录进来的：后面的回合里有可剪的，
+前面的就只留 4 杀以上的和残局。
 标准都可以在 local_config.json 里改，见 files.DEFAULTS。
 """
 from collections import namedtuple
 
 from .enemy import SNIPERS
-from .rounds import choose, count, hint, split_rounds
+from .rounds import apart, choose, count, hint, split_rounds
 
 MANY = 3                         # 一回合几杀以上算高光
 QUICK = (2, 2.0), (3, 10.0)      # 几杀在几秒之内，算连续击杀
@@ -147,14 +149,15 @@ def special(kills, conf):
 
 
 # ---------------------------------------------------------------- 一个录像
-def scenes(name, named, kills, changes, conf, won=()):
-    """返回 [Scene]，按时间排好。changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None"""
+def scenes(name, named, kills, changes, conf, won=(), damaged=()):
+    """返回 [Scene]，按时间排好。changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None；
+    damaged 是画面坏掉的几段，击杀全在里面的剪不了，不算。"""
     kills = [k for k in kills if not k.early]                 # 录像开头就在的，击杀本身没录到
     groups = split_rounds(kills, changes)
     if named:
         best = choose(groups, hint(name))
         return [Scene("%dk" % count(best), best, False)] if best else []
-    out = []
+    out = []                                                  # 有可剪的回合：(击杀, 要剪的几处, 是不是再靠前也要留)
     for g in groups:
         duel, found, used = clutch(g, changes, won), [], []
         if count(g) > MANY or count(g) == MANY and (conf["plain_3k"] or duel or special(g, conf)):
@@ -168,7 +171,12 @@ def scenes(name, named, kills, changes, conf, won=()):
                     found.append(Scene(kind, [a, b], True))
                     used += [a, b]
             found += [Scene(single(k, conf), [k], True) for k in g if k not in used and single(k, conf)]
-        out += found
+        found = [s for s in found if not all(any(x < k.time < y for x, y in damaged) for k in s.kills)]
+        if found:
+            out.append((g, found, count(g) > MANY or duel not in ("", "1v1") and sum(map(alone, g)) > 1))
+    every = conf["leftovers"] or won is None
+    out = [s for i, (g, found, big) in enumerate(out) for s in found
+           if every or big or not any(apart(g[-1], later[0], changes) for later, _, _ in out[i + 1:])]
     return sorted(out, key=lambda s: s.kills[0].time)
 
 

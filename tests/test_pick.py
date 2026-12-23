@@ -20,8 +20,8 @@ def kill(t, gun="vandal", headshot=False, fired=5, degrees=2.0, speed=20.0, numb
     return k
 
 
-def kinds(kills, conf=CONF, changes=(), named=False, name="Valorant 2026.01.01 - 10.00.00.01.DVR", won=()):
-    return [s.kind for s in pick.scenes(name, named, kills, list(changes), conf, won)]
+def kinds(kills, conf=CONF, changes=(), named=False, name="Valorant 2026.01.01 - 10.00.00.01.DVR", won=(), damaged=()):
+    return [s.kind for s in pick.scenes(name, named, kills, list(changes), conf, won, damaged)]
 
 
 def slow(n):
@@ -145,12 +145,51 @@ def test_what_makes_a_sniper_kill_hard():
     assert pick.difficulty(Foe(1.5, 30, 0, 9, None)) == pytest.approx(16)        # 早看见了，慢慢追过去的
 
 
+TAP = dict(fired=1, headshot=True)
+CHANGES = [30.0, 90.0]                       # 三个回合：0 到 30、30 到 90、90 以后
+
+
 def test_several_scenes_in_one_recording():
-    tap, flick = kill(10, fired=1, headshot=True), kill(120, degrees=40, speed=500, fired=1)
-    a = [tap, kill(50), kill(55), kill(60, number=3), kill(65, number=4), flick]
-    found = pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, a, [30.0, 90.0], CONF)
-    assert [(s.kind, s.short) for s in found] == [("1tap", True), ("4k", False), ("flick", True)]
+    tap, flick = kill(100, **TAP), kill(120, degrees=40, speed=500, fired=1)
+    a = [kill(50), kill(55), kill(60, number=3), kill(65, number=4), tap, flick]
+    found = pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, a, CHANGES, CONF)
+    assert [(s.kind, s.short) for s in found] == [("4k", False), ("1tap", True), ("flick", True)]
     assert pick.label(found) == "4k + 1tap + flick"
+
+
+@pytest.mark.parametrize("before", [[kill(10, **TAP)], [kill(5), kill(15), kill(16, number=3)]])
+def test_the_rounds_before_the_real_clip_are_left_out(before):
+    """录像存的是最后两分半，前面的回合是顺带录进来的"""
+    assert kinds(before + [kill(120, **TAP)], changes=CHANGES) == ["1tap"]
+    assert len(kinds(before + [kill(120, **TAP)], dict(CONF, leftovers=True), changes=CHANGES)) == 2
+    assert len(kinds(before + [kill(120)], changes=CHANGES)) == 1             # 后面没有可剪的，那就是它了
+
+
+@pytest.mark.parametrize("before, kind", [
+    ([kill(5), kill(10), kill(15, number=3), kill(20, number=4)], "4k"),
+    ([kill(5, alive=(1, 2)), kill(15, alive=(1, 1))], "1v2")])
+def test_four_kills_or_a_clutch_are_kept_in_any_round(before, kind):
+    assert kinds(before + [kill(120, **TAP)], changes=CHANGES) == [kind, "1tap"]
+
+
+@pytest.mark.parametrize("alive", [[(1, 1)], [(3, 3), (1, 1)], [(1, 2)]])
+def test_a_smaller_clutch_is_left_out_of_an_earlier_round(alive):
+    """只打死一个的残局，后面的回合里有可剪的就不留"""
+    before = [kill(CHANGES[0] - 4 * len(alive) + 4 * i, alive=a) for i, a in enumerate(alive)]
+    assert kinds(before, changes=CHANGES, won=CHANGES[:1]) == ["1v%d" % alive[-1][1]]
+    assert kinds(before + [kill(120, **TAP)], changes=CHANGES, won=CHANGES[:1]) == ["1tap"]
+
+
+def test_only_a_later_round_pushes_out_an_earlier_one():
+    """中间没有一回合结束的，还是同一回合；死斗没有回合；后面那些全在坏画面里剪不了的，不算"""
+    a = [kill(10, **TAP), kill(12), kill(20), kill(25, number=3), kill(40, **TAP), kill(60, **TAP)]
+    assert kinds(a[:1] + a[4:], changes=[30.0]) == ["1tap", "1tap"]
+    assert kinds(a[:1] + a[4:]) == ["1tap", "1tap", "1tap"]
+    assert kinds(a[:1] + a[4:], changes=[20.0, 30.0, 50.0], won=None) == ["1tap"] * 3
+    assert kinds(a[:1] + a[4:], changes=[30.0], damaged=[(38.0, 61.0)]) == ["1tap"]
+    assert kinds(a[:1] + a[4:], changes=[30.0], damaged=[(38.0, 50.0)]) == ["1tap"]
+    numbered = [kill(5), kill(6), kill(7, number=3), kill(20), kill(21), kill(22, number=3)]
+    assert kinds(numbered) == ["3k", "3k"] and kinds(numbered, changes=[9.0]) == ["3k"]
 
 
 @pytest.mark.parametrize("alive, changes, won, kind", [

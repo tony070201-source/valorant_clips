@@ -18,5 +18,6 @@
   "flick_degrees": 20,
   "small_flick_degrees": 10,
   "one_tap": true,
-  "snipe_points": 50
+  "snipe_points": 50,
+  "leftovers": false
 }
