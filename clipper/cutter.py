@@ -15,7 +15,7 @@ TIMING = {
     "last": 6.0,           # 最后一杀后面（ACE / CLUTCH 字样）
     "join": 10.0,          # 两次击杀隔不到这么多秒，中间一直连着；隔得更久就把中间剪掉
     "clutch_join": 20.0,   # 残局（自己这边只剩自己）有东西看，隔到这么多秒也连着
-    "died": 3.5,           # 杀完以后自己死了：死后再留几秒就停，不等这一回合打完
+    "died": 3.5,           # 杀完以后自己死了，这一回合又没赢：死后再留几秒就停
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 2.0,    # 击杀后
 }
@@ -30,13 +30,14 @@ def broken_between(end, start, damaged):
     return any(end <= x + .1 and y - .1 <= start for x, y in damaged)
 
 
-def ending(last, t, changes, deaths):
-    """最后一杀以后留到第几秒。赢下回合的画面也留住；要是自己先死了，就留到死后几秒"""
+def ending(last, t, changes, deaths, won):
+    """最后一杀以后留到第几秒，至少 t["last"] 秒。15 秒以内分出输赢的，画面也留住；
+    要是自己先死了，赢下来的还是留到赢，没赢的（或者没录到）留到死后几秒"""
     over = [c for c in changes if last - 3 < c <= last + 15]
     stop = max([last + t["last"]] + [c + 3.5 for c in over])
-    died = [d for d in deaths if d > last - .5 and not any(c < d for c in over)]
+    died = [d for d in deaths if d > last - .5 and not any(c < d or c in won for c in over)]
     if died and died[0] <= last + t["join"]:               # 死得不太晚的，把怎么死的也放完
-        return died[0] + t["died"]
+        return max(last + t["last"], died[0] + t["died"])
     return min([stop] + [d + t["died"] for d in died])
 
 
@@ -51,7 +52,7 @@ def unbroken(whole, t, damaged, deaths):
     return out
 
 
-def around(kills, t, short, changes, damaged, deaths=(), whole=()):
+def around(kills, t, short, changes, damaged, deaths=(), won=(), whole=()):
     """一处高光（几次击杀的时间）要留下的几段 [[从, 到]]，还没对齐关键帧"""
     kills = [k for k in kills if not any(x < k < y for x, y in damaged)]     # 坏画面里的没法剪
     if not kills:
@@ -61,9 +62,8 @@ def around(kills, t, short, changes, damaged, deaths=(), whole=()):
     segs = []
     for i, k in enumerate(kills):
         a, b = k - before, k + after
-        if not short:
-            b = ending(k, t, changes, deaths) if k == last else min(
-                [b] + [d + t["died"] for d in deaths if k - .5 < d < kills[i + 1]])
+        if k == last and not short:
+            b = ending(k, t, changes, deaths, won)
         for x, y in damaged:
             if y <= k:
                 a = max(a, y)
@@ -76,14 +76,15 @@ def around(kills, t, short, changes, damaged, deaths=(), whole=()):
     return segs + unbroken(whole, t, damaged, deaths)
 
 
-def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()):
+def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=(), won=()):
     """把要剪的几处变成要留下的几段 [[从, 到]]，头尾落在关键帧上。
     scenes: [(几次击杀的时间, 是不是短的, 从头到尾不能剪断的几段)]，最后一样可以不写；
-    keys 是可以下刀的关键帧；damaged 是画面坏掉的几段，绕开；deaths 是自己什么时候死的。"""
+    keys 是可以下刀的关键帧；changes 是每一回合结束的时刻，won 是其中自己赢的；
+    damaged 是画面坏掉的几段，绕开；deaths 是自己什么时候死的。"""
     if not len(keys):
         return []
     rough = sorted(s for kills, short, *whole in scenes
-                   for s in around(kills, timing, short, changes, damaged, deaths, *whole))
+                   for s in around(kills, timing, short, changes, damaged, deaths, won, *whole))
     segs = []
     for a, b in rough:                                      # 几处挨在一起、有重叠的并成一段
         if segs and a <= segs[-1][1]:

@@ -140,20 +140,27 @@ def test_the_end_of_a_won_round_is_kept():
     assert cutter.segments([([20.0], False)], KEYS, 80.0, changes=[30.0]) == [[14.0, 33.5]]
 
 
-@pytest.mark.parametrize("died, changes, stop", [
-    (22.0, [], 25.5), (22.0, [30.0], 25.5),                   # 死后 3.5 秒就停，不等这一回合打完
-    (28.0, [], 31.5), (28.0, [33.0], 31.5),                   # 过一会儿才死的，留到死后 3.5 秒
-    (32.0, [], 26.0), (32.0, [34.0], 35.5),                   # 十秒以后才死的，和平时一样，但也不超过死后 3.5 秒
-    (32.0, [30.0], 33.5), (26.0, [24.0], 27.5), (19.0, [], 26.0),        # 赢了以后才死、打死他之前就死了：不管
+@pytest.mark.parametrize("died, over, stop", [
+    (28.0, None, 31.5), (28.0, 33.0, 31.5),                   # 过一会儿才死的，留到死后 3.5 秒，不等输掉这一回合
+    (21.0, None, 26.0), (21.0, 30.0, 26.0),                   # 马上就死了：和平时一样，最后一杀以后至少 6 秒
+    (32.0, None, 26.0), (32.0, 34.0, 35.5),                   # 十秒以后才死的，和平时一样，但也不超过死后 3.5 秒
+    (32.0, 30.0, 33.5), (26.0, 24.0, 27.5), (19.0, None, 26.0),      # 分出输赢以后才死、打死他之前就死了：不管
 ])
-def test_stops_soon_after_his_own_death(died, changes, stop):
+def test_stops_soon_after_his_own_death(died, over, stop):
+    changes = [over] if over else []
     assert cutter.segments([([20.0], False)], KEYS, 80.0, changes, deaths=[died]) == [[14.0, stop]]
 
 
-def test_a_death_between_two_kills_far_apart():
-    """死了以后被救活，又打死一个：前一段也只留到死后 3.5 秒"""
-    assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, deaths=[21.0]) == [[14.0, 24.5], [44.0, 56.0]]
-    assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=[20.5]) == [[17.0, 22.0]]        # 短的还是那么短
+@pytest.mark.parametrize("died, over, stop", [(21.0, 33.0, 36.5), (28.0, 33.0, 36.5), (32.0, 34.0, 37.5), (28.0, 35.5, 31.5)])
+def test_a_round_won_after_his_death_is_kept_to_the_end(died, over, stop):
+    """自己死了，队友赢下来了：还是留到赢；最后一杀以后 15 秒还没分出输赢的，不等"""
+    assert cutter.segments([([20.0], False)], KEYS, 80.0, [over], deaths=[died], won=[over]) == [[14.0, stop]]
+
+
+def test_a_death_that_is_not_at_the_end():
+    """死了以后被救活，又打死一个：前一杀后面还是留 5.5 秒。只剪几秒的，死没死都一样"""
+    assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, deaths=[21.0]) == [[14.0, 25.5], [44.0, 56.0]]
+    assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=[20.5]) == [[17.0, 22.0]]
 
 
 def test_some_stretches_are_never_cut():
