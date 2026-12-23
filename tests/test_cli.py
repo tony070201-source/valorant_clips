@@ -10,7 +10,7 @@ import sys
 import pytest
 
 import fake
-from clipper import cli, files
+from clipper import cli, files, highlights
 from clipper.highlights import Result
 
 
@@ -29,6 +29,7 @@ def home(tmp_path, match, monkeypatch):
     os.makedirs(val)
     shutil.copy(match, val)
     shutil.copy(match, val / "VALORANT   2026-01-02 10-00-00.mp4")
+    os.utime(val / "VALORANT   2026-01-02 10-00-00.mp4", (1.7e9, 1.7e9))             # 不是和上面那个同时录的
     shutil.copy(match, val / "Valorant 2026.01.02 teammate 4k.mp4")
     how = dict(gun="sheriff", headshot=True)
     fake.recording(str(val / "Valorant 2026.01.03 - 10.00.00.01.mp4"), 14, [7.0], shots=[6.875], **how)
@@ -160,6 +161,70 @@ def recordings(folder, *names):
 
 def names(paths):
     return [os.path.basename(p) for p in paths]
+
+
+def test_the_same_moment_saved_twice_is_cut_once(home, monkeypatch):
+    old = home / "captures" / "Valorant" / "VALORANT   2026-01-02 10-00-00.mp4"
+    new = old.with_name("VALORANT   2026-01-02 10-00-03.mp4")
+    shutil.copy2(old, new)
+    os.utime(new, (old.stat().st_mtime + 3,) * 2)
+    start(monkeypatch, home, "--all", "--dry-run")
+    with open(home / "_scan" / "plan.csv", encoding="utf-8-sig", newline="") as f:
+        rows = {r["录像"]: r for r in csv.DictReader(f)}
+    assert rows[old.stem]["高光"] == "" and "和 %s 是同一段" % new.stem in rows[old.stem]["不剪的原因"]
+    assert rows[new.stem]["高光"] == "3k" and rows[new.stem]["不剪的原因"] == ""
+    (home / "captures" / "Highlights").mkdir()                 # 以前剪过旧的那一个：新的就不用剪了
+    (home / "captures" / "Highlights" / (old.stem + " - 3k.mp4")).write_bytes(b"")
+    start(monkeypatch, home, "--all", "--dry-run")
+    with open(home / "_scan" / "plan.csv", encoding="utf-8-sig", newline="") as f:
+        rows = {r["录像"]: r for r in csv.DictReader(f)}
+    assert old.stem not in rows and "和 %s 是同一段" % old.stem in rows[new.stem]["不剪的原因"]
+    saved = home / "_scan" / (old.stem + ".json")              # 旧的那一个是用旧办法认的，也还能拿来比
+    r = json.loads(saved.read_text(encoding="utf-8"))
+    del r["deaths"], r["held"], r["won"]
+    saved.write_text(json.dumps(dict(r, recogniser=1)), encoding="utf-8")
+    recordings = [(str(old), False, True), (str(new), False, False)]
+    assert highlights.repeated(recordings, str(home / "_scan"), files.DEFAULTS) == {new.stem: old.stem}
+    assert highlights.repeated([x[:2] + (False,) for x in recordings], str(home / "_scan"), files.DEFAULTS) == {}
+
+
+def test_the_other_copy_is_cut_when_one_fails(home, monkeypatch):
+    """同一段存了两遍，新的那个剪不成：下次双击改剪旧的"""
+    old = home / "captures" / "Valorant" / "VALORANT   2026-01-02 10-00-00.mp4"
+    new = old.with_name("VALORANT   2026-01-02 10-00-03.mp4")
+    shutil.copy2(old, new)
+    os.utime(new, (old.stat().st_mtime + 3,) * 2)
+    for f in (home / "captures" / "Valorant").iterdir():
+        if f not in (old, new):
+            f.unlink()
+    real = highlights.check
+
+    def check(clip, path, info, segs):
+        assert path != str(new), "成品检查没通过"
+        return real(clip, path, info, segs)
+    monkeypatch.setattr(highlights, "check", check)
+    monkeypatch.setattr(cli, "together", lambda call, jobs, stop=lambda: False: (
+        (name, cli.attempt(call, *args)) for name, *args in jobs))                       # 不开别的进程，上面那一改才管用
+    clips, rows = start(monkeypatch, home, "--all")
+    assert clips == [] and rows[new.stem]["结果"] == "出错" and "是同一段" in rows[old.stem]["说明"]
+    clips, rows = start(monkeypatch, home, "--all")
+    assert clips == [old.stem + " - 3k.mp4"] and "是同一段" in rows[new.stem]["说明"]
+
+
+def test_a_copy_without_every_kill_is_not_enough(home, monkeypatch):
+    """新的那个画面坏了一段，有一杀剪不进去：旧的完整，也要剪"""
+    old = home / "captures" / "Valorant" / "VALORANT   2026-01-02 10-00-00.mp4"
+    new = old.with_name("VALORANT   2026-01-02 10-00-03.mp4")
+    shutil.copy2(old, new)
+    os.utime(new, (old.stat().st_mtime + 3,) * 2)
+    start(monkeypatch, home, "--all", "--dry-run")
+    recordings, store = [(str(old), False, False), (str(new), False, False)], str(home / "_scan")
+    assert highlights.repeated(recordings, store, files.DEFAULTS) == {old.stem: new.stem}
+    saved = home / "_scan" / (new.stem + ".json")
+    r = json.loads(saved.read_text(encoding="utf-8"))
+    keys = [k for k in r["keys"] if not 5 < k < 7]
+    saved.write_text(json.dumps(dict(r, damaged=[[5.0, 7.0]], keys=keys, dts=keys)), encoding="utf-8")
+    assert highlights.repeated(recordings, store, files.DEFAULTS) == {}
 
 
 def test_recordings_in_several_folders(tmp_path, capsys):

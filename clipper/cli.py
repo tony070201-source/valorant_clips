@@ -143,6 +143,16 @@ def look_at_all(todo, job, say, keep=False):
     return out
 
 
+def leave_out_repeated(todo, have, looks, job):
+    """同一段存了好几遍的，只剪一份，别的在 looks 里改成不剪"""
+    mine = [(p, named, False) for p, named in todo if getattr(looks[scan.stem(p)], "seconds", 0)]
+    done = [(p, named, True) for p, named in have]
+    rows = Report(os.path.join(job.check, "report.csv")).rows
+    failed = {name for name, row in rows.items() if row[1] == "出错"}
+    for name, better in highlights.repeated(mine + done, job.store, job.conf, failed).items():
+        looks[name] = highlights.Look(looks[name].did, why="和 %s 是同一段，只剪那一个" % better)
+
+
 def write_plan(path, looks):
     """--dry-run：打算剪什么，写成一张表"""
     rows = [[name, r.kinds, "%.0f" % r.seconds, "%.2f" % r.gb, r.why] if isinstance(r, highlights.Look) else
@@ -259,6 +269,7 @@ def everything(path, conf, opt, store):
         if opt.scan:
             done, total = "出错 %d 个" % sum(isinstance(r, Failed) for r in looks.values()), 0.0
         else:
+            leave_out_repeated(todo, have, looks, job)
             done, total = cut_all(todo, job, say, looks, opt.dry_run, have)
     except KeyboardInterrupt:
         print("\n已停止，下次双击会接着做。")

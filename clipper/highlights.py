@@ -4,7 +4,7 @@ import os
 import re
 from collections import namedtuple
 
-from . import cutter, pick, reader, scan
+from . import cutter, pick, reader, scan, twins
 from .rounds import count, hint
 
 # 一个录像的处理结果，对应 report.csv 里的一行
@@ -99,6 +99,24 @@ def look(path, named, job, keep=False):
     seconds = sum(b - a for a, b in segs)
     return Look(did, pick.label(found), seconds, os.path.getsize(path) / 1e9 * seconds / r["info"]["dur"],
                 "" if segs else why_not(r, found))
+
+
+def repeated(recordings, store, conf, failed=()):
+    """同一段存了好几遍的，只剪一份。recordings: [(路径, 改过名没有, 以前剪好了没有)]；failed 是上次没剪成的名字，
+    有别的就用别的。返回 {多余的那个的名字: 留下的那个的名字}"""
+    clips = []
+    for path, named, done in recordings:
+        r = scan.stored(path, store, done)
+        if not r:
+            continue
+        if r["recogniser"] == scan.RECOGNISER:
+            found, segs, _, _ = plan(r, named, conf)
+            times = [k.time for s in found for k in s.kills if any(a <= k.time <= b for a, b in segs)]
+        else:                                                 # 以前剪好的，旧办法认的，不值得为它重新认：当每一杀都在
+            times = [k["t"] for k in r["kills"]]
+        if times:
+            clips.append(twins.Clip(r, os.path.getmtime(path), named, done, r["name"] in failed, times))
+    return twins.spare(clips)
 
 
 def describe(clip, named, r, found, segs):
