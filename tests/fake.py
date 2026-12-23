@@ -7,7 +7,7 @@ import subprocess
 
 import numpy as np
 
-from clipper import ffmpeg, killfeed
+from clipper import ffmpeg, killfeed, score
 from clipper.shapes import SHAPES
 
 YELLOW, TEAL, RED = (232, 216, 96), (60, 180, 160), (255, 92, 84)
@@ -138,19 +138,13 @@ def heads(mine, theirs, w=1920, h=1080):
 
 
 def digit(n):
-    """一个比分数字，30 x 24 像素"""
-    on = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg"][n]
-    a = np.zeros((30, 24, 4))
-    for s, (y0, y1, x0, x1) in dict(a=(0, 4, 2, 22), g=(13, 17, 2, 22), d=(26, 30, 2, 22), f=(0, 15, 0, 5),
-                                    b=(0, 15, 19, 24), e=(15, 30, 0, 5), c=(15, 30, 19, 24)).items():
-        if s in on:
-            a[y0:y1, x0:x1] = 255
-    return a
+    """一个比分数字，周围是透明的，32 x 36 像素"""
+    return np.dstack([np.full((32, 36, 3), 255.0), score.number(n) * 255])
 
 
 def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16,
               shots=(), alive=(), **how):
-    """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分)]；
+    """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分, 右边比分)]，右边不写就是 1；
     shots: 什么时候开了一枪；alive: [(从几秒起, 自己这边几个活着, 对方几个)]；how: 用什么打的，见 feed_row"""
     work = os.path.dirname(path)
     args, chain, last, n = [], [], "base", 0
@@ -165,16 +159,16 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
             last, n + 1, x, y, t0, t1 - .001, n))
         last, n = "o%d" % n, n + 1
     for i, (t, mine) in enumerate(events):       # 前面的消失以后，后面的往上顶
-        begin = max(s for s, _ in scores if s <= t)
+        begin = max(s for s, *_ in scores if s <= t)
         nth = sum(1 for u in kills if begin <= u <= t)
         row_img = feed_row(100 + i, mine, nth if mine and nth >= 3 else 0, **how)
         marks = sorted({t, t + SHOWN} | {u + SHOWN for u, _ in events[:i] if t < u + SHOWN < t + SHOWN})
         for a, b in zip(marks, marks[1:]):
             above = sum(1 for u, _ in events[:i] if u + SHOWN > a + 1e-6)
             put(row_img, 1900 - row_img.shape[1], 96 + 39 * above, a, b)
-    for (t, s), nxt in zip(scores, list(scores[1:]) + [(seconds + 1, 0)]):
-        put(digit(s), 812, 38, t, nxt[0])
-        put(digit(1), 1088, 38, t, nxt[0])
+    for (t, *both), nxt in zip(scores, list(scores[1:]) + [(seconds + 1, 0)]):
+        put(digit(both[0]), 806, 36, t, nxt[0])
+        put(digit(both[1] if len(both) > 1 else 1), 1080, 36, t, nxt[0])
     for (t, mine, theirs), nxt in zip(alive, list(alive[1:]) + [(seconds + 1,)]):
         put(heads(mine, theirs), 0, 0, t, nxt[0])
     marks = [0.0] + sorted(shots) + [seconds + 1]
