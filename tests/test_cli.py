@@ -72,7 +72,7 @@ def test_everything(home, monkeypatch, capsys):
     assert md5(val) == before                                           # 原片都没动
     assert not os.path.exists(home / "_valorant_clips_tmp")
     said = capsys.readouterr().out
-    assert "要剪 3 个" in said and "朋友的 1 个没剪" in said
+    assert "要剪 3 个" in said and "skip_words 的 1 个没剪" in said
     assert "要剪 3 个" in (home / "_scan" / "log.txt").read_text(encoding="utf-8")
     # 再双击一次：剪好的不会重剪，清单里还是每个录像一行
     kept = md5(str(home / "captures" / "Highlights" / "_check"))
@@ -149,6 +149,53 @@ def test_a_second_window_waits_for_the_first(home, monkeypatch, capsys):
     first.close()
     clips, _ = start(monkeypatch, home, "--named")
     assert len(clips) == 1
+
+
+def recordings(folder, *names):
+    os.makedirs(folder / "Valorant")
+    for n in names:
+        (folder / n).write_bytes(b"x")
+    return str(folder)
+
+
+def names(paths):
+    return [os.path.basename(p) for p in paths]
+
+
+def test_recordings_in_several_folders(tmp_path, capsys):
+    raw, other = "Valorant/Valorant 2026.01.02 - 10.00.00.01.mp4", "Valorant/Valorant 2025.09.13 - 10.00.00.02.mp4"
+    a = recordings(tmp_path / "a", raw, "Valorant/2026.01.01 jett 3k.mp4", "Valorant/notes.txt", "2026.01.01 trip.mp4",
+                   "Desktop 2026.01.02 - 10.00.00.01.mp4", "Valorant 2026.01.03 - 10.00.00.01.mp4")
+    b = recordings(tmp_path / "b", raw, other)
+    conf = dict(files.DEFAULTS, captures=a, more_captures=[b, str(tmp_path / "gone")])
+    base, named, unnamed, skipped = cli.find(a, conf)
+    assert base == a and names(named) == ["2026.01.01 jett 3k.mp4"] and skipped == []
+    assert names(unnamed) == ["Valorant 2026.01.03 - 10.00.00.01.mp4"] + names([raw, other])     # 两边都有的只算一个
+    assert os.path.dirname(unnamed[1]) == os.path.join(a, "Valorant")
+    assert "找不到 %s" % (tmp_path / "gone") in capsys.readouterr().out
+    # 单独剪别的文件夹里的一个，成品也和别的放在一起；没写进设置的文件夹还是放在它自己那里
+    assert cli.find(os.path.join(b, other), conf)[0] == a
+    assert cli.find(os.path.join(b, other), files.DEFAULTS)[0] == b
+
+
+def test_leaves_out_what_the_settings_say(tmp_path):
+    a = recordings(tmp_path / "a", "Valorant/Valorant 2026.01.02 - 10.00.00.01.mp4", "Valorant/2026.01.01 jett 3k.mp4",
+                   "Valorant/Valorant 2026.01.03 - 10.00.00.01.mp4", "Valorant/2026.01.01 Teammate 4k.mp4")
+    _, named, unnamed, skipped = cli.find(a, dict(files.DEFAULTS, skip_words=["teammate", "2026.01.03 - 10.00.00"]))
+    assert names(named) == ["2026.01.01 jett 3k.mp4"] and names(unnamed) == ["Valorant 2026.01.02 - 10.00.00.01.mp4"]
+    assert names(skipped) == ["2026.01.01 Teammate 4k.mp4", "Valorant 2026.01.03 - 10.00.00.01.mp4"]
+
+
+def test_a_folder_on_the_command_line_is_the_only_one(home, monkeypatch):
+    other = recordings(home / "other", "Valorant/Valorant 2026.02.01 - 10.00.00.01.mp4")
+    (home / "local_config.json").write_text(json.dumps(dict(
+        captures=str(home / "captures"), more_captures=other, store=str(home / "_scan"))), encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(cli, "everything", lambda path, conf, *a: seen.append((path, conf["more_captures"])))
+    for args in ([], [str(home / "captures")]):
+        monkeypatch.setattr(sys, "argv", ["x"] + args)
+        cli.main()
+    assert seen == [(str(home / "captures"), [other]), (str(home / "captures"), [])]
 
 
 def test_scan_only(home, monkeypatch):

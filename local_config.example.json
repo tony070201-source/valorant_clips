@@ -1,5 +1,6 @@
 {
   "captures": "D:/captures",
+  "more_captures": [],
   "output": "Highlights",
   "store": "_scan",
   "skip_words": ["teammate", "friend"],

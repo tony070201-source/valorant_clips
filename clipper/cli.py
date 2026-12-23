@@ -222,16 +222,19 @@ def options():
 
 
 def find(path, conf):
-    """返回 (录像文件夹, 改过名的, 没改过名的, 朋友的)"""
+    """返回 (录像文件夹, 改过名的, 没改过名的, 名字里有 skip_words 不剪的)"""
     if not os.path.isfile(path):
-        return (path,) + files.collect(path, conf["skip_words"])
+        for m in conf["more_captures"]:
+            if not os.path.isdir(m):
+                print("找不到 %s，这次先不管那里的录像。" % m)
+        return (path,) + files.collect([path] + conf["more_captures"], conf["skip_words"])
     named = not files.UNNAMED.search(os.path.basename(path))
-    return files.home_of(path), [path] * named, [path] * (not named), []
+    return files.home_of(path, conf), [path] * named, [path] * (not named), []
 
 
 def everything(path, conf, opt, store):
     """从找录像到剪完。path 是录像文件夹，或者单独一个录像"""
-    base, named, unnamed, friends = find(path, conf)
+    base, named, unnamed, skipped = find(path, conf)
     if not named and not unnamed:
         print("在 %s 里没找到 Valorant 录像。" % base)
         return
@@ -264,14 +267,16 @@ def everything(path, conf, opt, store):
         shutil.rmtree(job.work, ignore_errors=True)
     say("完成，用时 %d 分钟。%s%s" % ((time.monotonic() - since) / 60 + 1, done,
                                  "，新成品共 %.1f GB。" % total if total else "。"))
-    if friends:
-        print("队友 / 朋友的 %d 个没剪。" % len(friends))
+    if skipped:
+        print("名字里有 skip_words 的 %d 个没剪（队友、朋友的，或者你说过不要的）。" % len(skipped))
     if not look_only:
         print("成品在 %s，截图和清单在里面的 _check 文件夹。" % out)
 
 
 def main():
     conf, opt = files.settings(), options()
+    if opt.path and os.path.isdir(opt.path):                 # 指定了文件夹，就只看那一个
+        conf["more_captures"] = []
     path = os.path.abspath(opt.path or conf["captures"] or os.path.dirname(files.ROOT))
     store = os.path.abspath(os.path.join(files.ROOT, conf["store"]))
     os.makedirs(store, exist_ok=True)
