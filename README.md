@@ -39,7 +39,7 @@ Looking at the pictures of each kill, all 24 one taps drawn at random and 34 of 
 ### What stays in one piece
 
 - **A clutch.** While you are the last one alive there is something to see even when nobody falls, so kills up to 20 seconds apart stay connected, and so does the end of the round if it comes that soon after the last kill.
-- **An ultimate that is a weapon**: Jett's knives, Neon's beam and Chamber's rifle. If one of the kills was made with it, the whole time it was in your hand is kept. The corner with the bullets shows it: the knives and the beam have a symbol of their own there, and Chamber's rifle never has bullets in reserve. Putting it away for less than 10 seconds does not end it. A long walk before the first kill is left out, though: if the ultimate came out more than 10 seconds before it, the clip begins 6 seconds before the kill, like any other.
+- **An ultimate that is a weapon**: Jett's knives, Neon's beam and Chamber's rifle. If one of the kills was made with it, the whole time it was in your hand is kept. The corner with the bullets shows it: the knives and the beam have a symbol of their own there, and Chamber's rifle never has bullets in reserve. Putting it away for less than 10 seconds does not end it. A long walk before the first kill is left out, though: if the ultimate came out more than 10 seconds before it, the clip begins 6 seconds before the kill, like any other, or when the ultimate came out once more in those 10 seconds.
 
 If you die after the last kill, the clip ends 3.5 seconds later, though never less than 6 seconds after the kill. A round that your team still wins within 15 seconds of that kill is shown to its end. In the kill feed your own death is the mirror image of a kill: red on the left, your portrait with its yellow frame on the right. A ring where the colours meet means that you fell during an ultimate that brings you back, which does not count.
 
@@ -183,6 +183,6 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
 - 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒。两杀隔 10 秒以内一直连着，隔得更久就把中间剪掉；残局里 20 秒以内都连着。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
-- 杀完以后自己死了：15 秒以内队友赢下来的，留到赢；没赢的，死后 3.5 秒就停。
+- 杀完以后自己死了：15 秒以内队友赢下来的，留到赢；没赢的，死后 3.5 秒就停，不过离最后一杀至少 6 秒。
 - 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。已经有的成品不会被覆盖，想重剪就先删掉它。
 - 把 `local_config.example.json` 复制成 `local_config.json`，可以改录像文件夹（可以有好几个）、成品放哪儿、留几秒、甩多少度才算甩枪、狙要多少分、哪些名字的录像不剪。
