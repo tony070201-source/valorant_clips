@@ -7,7 +7,7 @@ import subprocess
 
 import numpy as np
 
-from clipper import ffmpeg, killfeed, score
+from clipper import ability, ffmpeg, killfeed, score
 from clipper.shapes import SHAPES
 
 YELLOW, TEAL, RED = (232, 216, 96), (60, 180, 160), (255, 92, 84)
@@ -84,6 +84,25 @@ def feed_row(seed, mine=True, number=0, assist=False, ult=False, smear=False, gu
     return np.concatenate([left, a], 1)
 
 
+def fall_row(seed, ring=False, without=""):
+    """自己被打死的那一行：左边是红的，右边是绿的，最右边是自己的头像，绿的那一截有一圈黄边。
+    ring 是在大招里倒下、还会站起来，交界那里有个顶天立地的圆圈；without 是少画一样，看还认不认"""
+    a = np.zeros((34, 480, 4))
+    a[..., 3] = 255
+    a[:, :300, :3], a[:, 300:, :3] = RED, TEAL
+    a[2:32, 2:50, :3] = np.kron(np.random.default_rng(seed).integers(0, 255, (6, 8, 1)) * np.ones(3), np.ones((5, 6, 1)))
+    if without != "lines":
+        a[:2, 300:, :3] = a[32:, 300:, :3] = YELLOW
+    if without != "frame":
+        a[:, 424:, :3] = YELLOW
+    a[4:30, 430:474, :3] = 90
+    if without == "red":                                       # 整行都有黄边，可是左边不是红的
+        a[2:32, 50:300, :3], a[:2, :300, :3], a[32:, :300, :3] = 90, YELLOW, YELLOW
+    if ring:
+        a[:, 292:312, :3] = 255
+    return a
+
+
 def feed(rows, seed=0, stats=False):
     """右上角 720 x 280 的一张图。rows: [(第几行, feed_row 画的一行)]。
     stats 是打开了统计图，第四行往下会被它盖住一部分。"""
@@ -107,6 +126,29 @@ def ammo(n):
         one = d == "1"                                     # 1 比别的数字窄
         stamp(a, dict(SHAPES["digit"])[d], right + 2 - 6 * one, 12)
         right -= 30 if one else 24
+    return a
+
+
+def corner(name):
+    """拿着大招时子弹那一块的样子，160 x 60"""
+    a, shape, (y, x, _) = np.full((60, 160, 3), 70.0), dict(SHAPES["held"])[name], ability.AT[name]
+    at = a[y:y + shape.shape[0], x:x + shape.shape[1]]
+    at += (255 - at) * shape[..., None]
+    return a
+
+
+def reserve(n):
+    """普通的枪，三颗子弹的图标和备弹数，160 x 60。备弹数比左边的子弹数小一圈"""
+    a, x = corner("tour de force"), 115
+    a[:, 113:] = 70
+    for d in str(n):
+        shape = dict(SHAPES["digit"])[d]
+        ys, xs = np.where(shape > .3)
+        shape = shape[np.linspace(ys.min(), ys.max(), 14).round().astype(int)][
+            :, np.linspace(xs.min(), xs.max(), 4 if d == "1" else 9).round().astype(int)]
+        at = a[23:37, x:x + shape.shape[1]]
+        at += (255 - at) * shape[..., None]
+        x += shape.shape[1] + 2
     return a
 
 
@@ -143,12 +185,13 @@ def digit(n):
 
 
 def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16,
-              shots=(), alive=(), **how):
+              shots=(), alive=(), died=(), held=(), **how):
     """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分, 右边比分)]，右边不写就是 1；
-    shots: 什么时候开了一枪；alive: [(从几秒起, 自己这边几个活着, 对方几个)]；how: 用什么打的，见 feed_row"""
+    shots: 什么时候开了一枪；alive: [(从几秒起, 自己这边几个活着, 对方几个)]；died: 自己什么时候死的；
+    held: [(哪个大招, 从, 到)] 拿在手上；how: 用什么打的，见 feed_row"""
     work = os.path.dirname(path)
     args, chain, last, n = [], [], "base", 0
-    events = sorted([(t, True) for t in kills] + [(t, False) for t in others])
+    events = sorted([(t, 1) for t in kills] + [(t, 0) for t in others] + [(t, -1) for t in died])
 
     def put(img, x, y, t0, t1):
         nonlocal last, n
@@ -161,7 +204,7 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
     for i, (t, mine) in enumerate(events):       # 前面的消失以后，后面的往上顶
         begin = max(s for s, *_ in scores if s <= t)
         nth = sum(1 for u in kills if begin <= u <= t)
-        row_img = feed_row(100 + i, mine, nth if mine and nth >= 3 else 0, **how)
+        row_img = fall_row(100 + i) if mine < 0 else feed_row(100 + i, mine, nth if mine and nth >= 3 else 0, **how)
         marks = sorted({t, t + SHOWN} | {u + SHOWN for u, _ in events[:i] if t < u + SHOWN < t + SHOWN})
         for a, b in zip(marks, marks[1:]):
             above = sum(1 for u, _ in events[:i] if u + SHOWN > a + 1e-6)
@@ -175,6 +218,8 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
     for i, (a, b) in enumerate(zip(marks, marks[1:])):
         if shots:
             put(np.dstack([ammo(25 - i), np.full((60, 160), 255)]), 1240, 994, a, b)
+    for name, a, b in held:
+        put(np.dstack([corner(name), np.full((60, 160), 255)]), 1240, 994, a, b)
     g = max(1, int(round(gop * fps)))
     speed = ["-preset", "ultrafast", "-crf", "20", "-bf", "0", "-sc_threshold", "0", "-slices", "2"] \
         if codec == "libx264" else ["-preset", "12", "-crf", "40"]
