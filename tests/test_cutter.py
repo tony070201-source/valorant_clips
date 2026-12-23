@@ -110,6 +110,16 @@ def test_a_short_damaged_stretch_is_not_bridged():
     assert cutter.segments([([20.0, 24.0], False)], KEYS, 80.0, (), [(21.5, 22.25)]) == [[14.0, 21.5], [22.25, 30.0]]
 
 
+def test_the_end_does_not_reach_into_a_damaged_stretch():
+    """坏画面从最后一个好的关键帧算起。关键帧存下来只有 5 位小数，看着可能比它早一点点，
+    终点不能因为这样就靠到坏画面后面的那一个上去"""
+    last = 21 + 1 / 3
+    for good in (22.25, 23.25):
+        keys = sorted([k for k in KEYS if k < last or k >= good] + [round(last, 5)])
+        segs = cutter.segments([([20.0, 24.5], False)], keys, 80.0, (), [(last, good)])
+        assert segs == [[14.0, last], [good, 30.5]]
+
+
 def test_a_single_kill_is_cut_very_short():
     assert cutter.segments([([20.0], True)], KEYS, 80.0, changes=[21.0]) == [[17.0, 22.0]]
 

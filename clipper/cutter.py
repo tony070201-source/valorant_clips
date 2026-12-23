@@ -72,7 +72,8 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING):
         a = float(keys[keys <= a + 1e-6][-1])               # 起点必须落在关键帧上
         b = min(b, end)
         nxt = keys[keys >= b]
-        if len(nxt) and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净
+        into = any(max(b, x) < min(nxt[0], y) for x, y in damaged) if len(nxt) else True
+        if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面
             b = float(nxt[0])
         if out and a <= out[-1][1] + SKIP and not broken_between(out[-1][1], a, damaged):
             out[-1][1] = max(b, out[-1][1])
