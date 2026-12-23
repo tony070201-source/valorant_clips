@@ -16,9 +16,9 @@ FOV = 103.0          # 16:9 时的横向视角
 LAG = .12            # 从开枪到右上角出现提示，一般隔这么久
 BURST = .45          # 两枪隔不到这么久，算连着开的
 
-# shot 是致命那一枪的时间；fired 是连着开到这一枪用了几发，看不出来是 0；
+# shot 是致命那一枪的时间；fired 是连着开到这一枪用了几发，看不出来是 0，first 是其中第一发的时间；
 # degrees 和 seconds 是开枪前那一下甩了多少度、用了多久，speed 是最快时每秒几度
-Move = namedtuple("Move", "shot fired degrees seconds speed")
+Move = namedtuple("Move", "shot first fired degrees seconds speed")
 
 
 # ---------------------------------------------------------------- 镜头转了多少
@@ -209,4 +209,4 @@ def study(times, frames, kill):
     best = swing(times[a + 1:i + 1], turned, shot)
     if .001 < shot - first < .6:                            # 连着开的，也看第一枪之前
         best = max(best, swing(times[a + 1:i + 1], turned, first))
-    return Move(float(shot), n, *best)
+    return Move(float(shot), float(first), n, *best)

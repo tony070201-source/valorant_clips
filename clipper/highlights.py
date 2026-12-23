@@ -45,7 +45,7 @@ def plan(r, named, conf):
 
 def finished(name, out):
     """这个录像已经剪好的成品，没有就返回 None"""
-    kind = r"(highlight|\d+k|flick|1tap|snipe)"
+    kind = r"(highlight|\d+k|flick|1tap|snipe|transfer|collateral)"
     for f in os.listdir(out):
         if f.startswith(name) and re.fullmatch(r" - %s( \+ %s)*\.mp4" % (kind, kind), f[len(name):]):
             return f
