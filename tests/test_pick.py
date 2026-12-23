@@ -269,6 +269,12 @@ def test_a_named_recording_follows_its_name():
     assert kinds(a, named=True, name="Valorant 2026.01.01 jett 1tap") == ["1k"]       # 最后有击杀的那一回合
 
 
+def test_a_named_recording_with_one_kill_is_cut_very_short():
+    one, = pick.scenes("Valorant 2026.01.01 jett 1tap", True, [kill(100)], [], CONF)
+    two, = pick.scenes("Valorant 2026.01.01 jett 2k", True, [kill(100), kill(104)], [], CONF)
+    assert (one.kind, one.short, two.kind, two.short) == ("1k", True, "2k", False)
+
+
 def test_what_was_not_recorded_is_not_a_scene():
     k = kill(0, fired=1, headshot=True)
     k.early = True

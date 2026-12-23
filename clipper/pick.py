@@ -156,7 +156,7 @@ def scenes(name, named, kills, changes, conf, won=(), damaged=()):
     groups = split_rounds(kills, changes)
     if named:
         best = choose(groups, hint(name))
-        return [Scene("%dk" % count(best), best, False)] if best else []
+        return [Scene("%dk" % count(best), best, len(best) == 1)] if best else []
     out = []                                                  # 有可剪的回合：(击杀, 要剪的几处, 是不是再靠前也要留)
     for g in groups:
         duel, found, used = clutch(g, changes, won), [], []
