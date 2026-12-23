@@ -6,7 +6,7 @@
 或者是以少打多，或者有小狙、手枪的爆头；残局；剩下的只看单独的几下：甩枪、一枪爆头、扫射转移、
 一枪双杀、难打的狙。这些剪得很短。
 录像存的多半是最后两分半，真正要的在最后，前面的回合是顺带录进来的：后面的回合里有可剪的，
-前面的就只留 4 杀以上的和残局。
+前面的就只留整个回合都要的那几种（4 杀以上、有亮点的 3 杀、残局），单独的几下不要。
 标准都可以在 local_config.json 里改，见 files.DEFAULTS。
 """
 from collections import namedtuple
@@ -177,7 +177,7 @@ def scenes(name, named, kills, changes, conf, won=(), damaged=()):
             found += [Scene(single(k, conf), [k], True) for k in g if k not in used and single(k, conf)]
         found = [s for s in found if not all(any(x < k.time < y for x, y in damaged) for k in s.kills)]
         if found:
-            out.append((g, found, count(g) > MANY or duel not in ("", "1v1") and sum(map(alone, g)) > 1))
+            out.append((g, found, count(g) >= MANY or bool(duel)))
     every = conf["leftovers"] or won is None
     out = [s for i, (g, found, big) in enumerate(out) for s in found
            if every or big or not any(apart(g[-1], later[0], changes) for later, _, _ in out[i + 1:])]

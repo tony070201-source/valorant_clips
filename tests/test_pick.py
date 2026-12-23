@@ -157,9 +157,10 @@ def test_several_scenes_in_one_recording():
     assert pick.label(found) == "4k + 1tap + flick"
 
 
-@pytest.mark.parametrize("before", [[kill(10, **TAP)], [kill(5), kill(15), kill(16, number=3)]])
+@pytest.mark.parametrize("before", [[kill(10, **TAP)], [kill(10, degrees=40, speed=500, fired=1)],
+                                    [kill(10, fired=6, first=9.6), kill(12, fired=6, first=9.6)]])
 def test_the_rounds_before_the_real_clip_are_left_out(before):
-    """录像存的是最后两分半，前面的回合是顺带录进来的"""
+    """录像存的是最后两分半，前面的回合是顺带录进来的，里面单独的几下不要"""
     assert kinds(before + [kill(120, **TAP)], changes=CHANGES) == ["1tap"]
     assert len(kinds(before + [kill(120, **TAP)], dict(CONF, leftovers=True), changes=CHANGES)) == 2
     assert len(kinds(before + [kill(120)], changes=CHANGES)) == 1             # 后面没有可剪的，那就是它了
@@ -167,17 +168,12 @@ def test_the_rounds_before_the_real_clip_are_left_out(before):
 
 @pytest.mark.parametrize("before, kind", [
     ([kill(5), kill(10), kill(15, number=3), kill(20, number=4)], "4k"),
-    ([kill(5, alive=(1, 2)), kill(15, alive=(1, 1))], "1v2")])
-def test_four_kills_or_a_clutch_are_kept_in_any_round(before, kind):
-    assert kinds(before + [kill(120, **TAP)], changes=CHANGES) == [kind, "1tap"]
-
-
-@pytest.mark.parametrize("alive", [[(1, 1)], [(3, 3), (1, 1)], [(1, 2)]])
-def test_a_smaller_clutch_is_left_out_of_an_earlier_round(alive):
-    """只打死一个的残局，后面的回合里有可剪的就不留"""
-    before = [kill(CHANGES[0] - 4 * len(alive) + 4 * i, alive=a) for i, a in enumerate(alive)]
-    assert kinds(before, changes=CHANGES, won=CHANGES[:1]) == ["1v%d" % alive[-1][1]]
-    assert kinds(before + [kill(120, **TAP)], changes=CHANGES, won=CHANGES[:1]) == ["1tap"]
+    ([kill(5), kill(15), kill(16, number=3)], "3k"),
+    ([kill(5, alive=(1, 2)), kill(15, alive=(1, 1))], "1v2"),
+    ([kill(20, alive=(1, 1))], "1v1"), ([kill(15), kill(20, alive=(1, 1))], "1v1"), ([kill(20, alive=(1, 2))], "1v2")])
+def test_whole_rounds_are_kept_wherever_they_are(before, kind):
+    """3 杀以上的、残局（一杀就赢下来的也算），后面的回合里有没有可剪的都留"""
+    assert kinds(before + [kill(120, **TAP)], changes=CHANGES, won=CHANGES[:1]) == [kind, "1tap"]
 
 
 def test_only_a_later_round_pushes_out_an_earlier_one():
@@ -188,8 +184,8 @@ def test_only_a_later_round_pushes_out_an_earlier_one():
     assert kinds(a[:1] + a[4:], changes=[20.0, 30.0, 50.0], won=None) == ["1tap"] * 3
     assert kinds(a[:1] + a[4:], changes=[30.0], damaged=[(38.0, 61.0)]) == ["1tap"]
     assert kinds(a[:1] + a[4:], changes=[30.0], damaged=[(38.0, 50.0)]) == ["1tap"]
-    numbered = [kill(5), kill(6), kill(7, number=3), kill(20), kill(21), kill(22, number=3)]
-    assert kinds(numbered) == ["3k", "3k"] and kinds(numbered, changes=[9.0]) == ["3k"]
+    numbered = [kill(5, **TAP), kill(6), kill(20), kill(21), kill(22, number=3)]        # 看数字是两组，中间没看到回合结束
+    assert kinds(numbered) == ["1tap", "3k"] and kinds(numbered, changes=[9.0]) == ["3k"]
 
 
 @pytest.mark.parametrize("alive, changes, won, kind", [
