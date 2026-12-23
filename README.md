@@ -10,28 +10,48 @@ Finds your own kills in Valorant recordings and cuts them into highlight clips a
 
 1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again.
 2. Find your own kills: the rows with a yellow outline in the kill feed, top right. A row stays for 4.75 seconds, moves up and may be hidden for a moment; it still counts once.
-3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the score at the top decides.
+3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the [score](#reading-the-score) at the top decides.
 4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name).
-5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one. Kills up to 10 seconds apart stay connected, so a fight feels continuous; if they are further apart, the middle is cut out. A clip of a single kill takes 5 seconds.
+5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one, or until the round is won. Kills up to 10 seconds apart stay connected, so a fight feels continuous; if they are further apart, the middle is cut out. A clip of a single kill takes 5 seconds. Some things [stay in one piece](#what-stays-in-one-piece) for longer.
 6. Join the pieces at keyframes, without re-encoding, then read the finished clip once more. It gets its name only if the picture is whole and no piece has lost its end.
 
 ## Highlights in recordings without a name
 
-| Highlight | Rule | In my 344 recordings |
-| :-- | :-- | :-- |
-| Four kills or more | in one round | 126 rounds |
-| Three kills | in one round with something special in it: two kills within 2 seconds, three within 10, a kill [against the odds](#against-the-odds), a headshot with the Marshal or a pistol, or any of the highlights below | 114 of 117 rounds |
-| Flick | the view turns 20° or more in the third of a second before the shot, at a speed that covers 20° in a tenth of a second. From 10° on it counts if one or two bullets were enough | 41 kills |
-| One tap | one bullet and a headshot; shotguns, knives and sniper rifles other than the Marshal do not count | 80 kills |
-| Spray transfer | the second enemy falls before the trigger is released | 7 times |
-| Two with one bullet | | twice |
-| Hard sniper kill | 50 points or more, see below | 37 of 81 kills |
+| Highlight | Rule | Found in my 344 recordings | Cut |
+| :-- | :-- | --: | --: |
+| Four kills or more | in one round | 126 | 122 |
+| Three kills | in one round with something special in it: two kills within 2 seconds, three within 10, a kill [against the odds](#against-the-odds), a headshot with the Marshal or a pistol, or any of the highlights below | 116 of 117 | 101 |
+| Clutch | the last one alive kills at least two of two or more, or wins the round with a single kill. Rounds with three kills or more are counted above | 31 | 25 |
+| Flick | the view turns 20° or more in the third of a second before the shot, at a speed that covers 20° in a tenth of a second. From 10° on it counts if one or two bullets were enough | 32 | 19 |
+| One tap | one bullet and a headshot; shotguns, knives and sniper rifles other than the Marshal do not count | 62 | 38 |
+| Spray transfer | the second enemy falls before the trigger is released | 6 | 6 |
+| Two with one bullet | | 2 | 2 |
+| Hard sniper kill | 50 points or more, see below | 34 of 61 | 27 |
 
-The first two rows are cut as a whole. The rows after them count only kills outside those rounds.
+The first three rows are cut as a whole. The rows after them count only kills outside those rounds.
+
+A recording like this is the last few minutes before I pressed save, so the reason for saving it is usually in its last round, and the rounds before are only there by chance. If a later round has a highlight too, an earlier one is cut only for four kills or more, or for a clutch with at least two kills against two or more. That is most of the difference between the last two columns; `leftovers` keeps them all.
 
 File names help to check these rules too. Of the 31 recordings I had named `1tap`, 30 contain one by this rule, and the last one is a kill with the knife. The word `flick` is more a matter of taste: in the 33 recordings named that way the largest turn is anywhere between 2° and 74°, and half of them stay below 16°. The size is therefore a setting.
 
 Looking at the pictures of each kill, all 24 one taps drawn at random and 34 of the 35 large flicks were right. In the wrong one somebody ran past right in front of the camera, which looks like a turn.
+
+### What stays in one piece
+
+- **A clutch.** While you are the last one alive there is something to see even when nobody falls, so kills up to 20 seconds apart stay connected, and so does the end of the round if it comes that soon after the last kill.
+- **An ultimate that is a weapon**: Jett's knives, Neon's beam and Chamber's rifle. If one of the kills was made with it, the whole time it was in your hand is kept. The corner with the bullets shows it: the knives and the beam have a symbol of their own there, and Chamber's rifle never has bullets in reserve. Putting it away for less than 10 seconds does not end it, unless the first kill came more than 20 seconds after taking it out: then the clip begins with the last time.
+
+If you die after the last kill, the clip ends 3.5 seconds later instead of waiting for the end of the round. In the kill feed your own death is the mirror image of a kill: red on the left, your portrait with its yellow frame on the right. A ring where the colours meet means that you fell during an ultimate that brings you back, which does not count.
+
+### Reading the score
+
+The end of a round matters for all of this: it separates the rounds, says how long to wait after the last kill, and whether a clutch was won. The first way of finding it compared the score before and after and took every difference for the end of a round. In 504 recordings it found 1,304 differences, and 470 of them were a flash, smoke or the scoreboard in front of the numbers. They made some clips up to 12 seconds too long. It also missed 28 of the 31 times that the step from 12 to 13 won the match, because those two look so much alike.
+
+Now the program reads the two numbers. A round ends when one of them goes up by exactly one. Of the steps it reads in those recordings, 846 are of that kind and 9 are not, and no two ends are closer than 34 seconds. Deathmatch and other modes without rounds have no such numbers, which is also how the program knows them.
+
+### The same moment twice
+
+Pressing save again a few seconds later, or running two recorders, leaves several recordings of one moment. Only the newest is cut, or the one you renamed. Two recordings are the same if every kill in the time both cover is the same one, down to the length of the names in the kill feed, and if the times the files were saved agree with that. An older one stays if it shows a kill that the newer clip leaves out, as when you save after a round and once more after the next. In my recordings this found 7 spare ones, with no wrong pair.
 
 ### Against the odds
 
@@ -70,7 +90,7 @@ Version 1.3 adds recordings without a name and leaves these numbers as they are.
 
 The three recordings still without kills have none to find: two show the game's replay viewer, which does not mark your own kills, and one has no kill in it. One of those replays is also among the six counts that differ. In the other five, the numbers the game shows agree with the program and not with the file name.
 
-The same check runs on recordings without a telling name. In all 485 recordings the program finds 1,891 kills, and 379 rounds have at least one number from the game. The count agrees with it in 364. Thirteen of the others begin before the readable part of the recording, and two are from one deathmatch.
+The same check runs on recordings without a telling name. In all 510 recordings the program finds 1,954 kills, and 397 rounds have at least one number from the game. The count agrees with it in 382. Thirteen of the others begin before the readable part of the recording, and two are from one deathmatch.
 
 ## What real recordings taught
 
@@ -114,11 +134,12 @@ Copy `local_config.example.json` to `local_config.json`. That file stays on your
 | `output` | Where clips go: a name inside the recordings folder, or a full path. If a cloud service syncs that folder, a full path elsewhere keeps the clips out of it |
 | `store` | Where recognition results are kept |
 | `skip_words` | Recordings with these words in their name are left alone, such as those of friends. A date and time leaves out a single recording |
-| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected; `short_before` and `short_after` are for clips of one kill |
+| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `died` is how long the clip goes on after your own death; `short_before` and `short_after` are for clips of one kill |
 | `plain_3k` | Whether three ordinary kills in a round are cut as well |
 | `flick_degrees`, `small_flick_degrees` | How far a flick must turn, and how far if one or two bullets were enough |
 | `one_tap` | Whether one taps are cut |
 | `snipe_points` | How many points a sniper kill needs; 0 cuts all of them, 999 none |
+| `leftovers` | Whether smaller highlights are cut from earlier rounds when a later round has one |
 
 ## Tests
 
@@ -133,14 +154,17 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | File | Part |
 | :-- | :-- |
 | `clipper/reader.py` | Read a recording completely and say what could not be read |
-| `clipper/killfeed.py` | Recognise your own kills and read the number beside them |
+| `clipper/killfeed.py` | Recognise your own kills and deaths, and read the number beside a kill |
 | `clipper/shapes.txt` | Numbers, weapons and symbols of the game, as readable text |
+| `clipper/score.py` | Read the score: when a round ended, and who won it |
 | `clipper/rounds.py` | Split kills into rounds |
 | `clipper/moves.py` | Count the bullets and measure how far the view turned |
 | `clipper/enemy.py` | Follow the enemy back from a sniper shot |
 | `clipper/alive.py` | Count who is still alive on each side |
+| `clipper/ability.py` | See when an ultimate is in the hand |
 | `clipper/pick.py` | Choose the highlights |
 | `clipper/scan.py` | Read a recording once and keep the result |
+| `clipper/twins.py` | Find recordings of the same moment |
 | `clipper/cutter.py` | Choose cut points, cut, make the contact sheet |
 | `clipper/highlights.py` | One recording from start to finish |
 | `clipper/files.py` | Settings; find recordings; save safely while other programs hold files |
@@ -153,8 +177,11 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做，出过错的也会再试。
 - 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
 - 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；没写几杀就剪最后有击杀的那一回合。
-- 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；单独一杀的看甩枪、一枪爆头和难打的狙，只留 5 秒。
+- 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；残局都剪：一个人对着两个以上打死至少两个，或者一杀就赢下来；单独一杀的看甩枪、一枪爆头和难打的狙，只留 5 秒。
+- 录像存的是最后几分钟，真正要的多半在最后一回合。后面的回合里有可剪的，前面的回合就只留 4 杀以上的，和一个人对两个以上、打死至少两个的残局。
+- 同一段连着存了好几遍的，只剪最新的一份。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
-- 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒。两杀隔 10 秒以内一直连着，隔得更久就把中间剪掉。
+- 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒。两杀隔 10 秒以内一直连着，隔得更久就把中间剪掉；残局里 20 秒以内都连着。
+- 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招从头到尾都留着。杀完以后自己死了，死后 3.5 秒就停，不等回合打完。
 - 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。已经有的成品不会被覆盖，想重剪就先删掉它。
 - 把 `local_config.example.json` 复制成 `local_config.json`，可以改录像文件夹（可以有好几个）、成品放哪儿、留几秒、甩多少度才算甩枪、狙要多少分、哪些名字的录像不剪。

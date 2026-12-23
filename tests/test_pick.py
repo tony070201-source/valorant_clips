@@ -3,6 +3,7 @@
 import pytest
 
 from clipper import files, pick
+from clipper.cutter import TIMING
 from clipper.enemy import Foe
 from clipper.killfeed import Kill
 from clipper.moves import Move
@@ -19,8 +20,8 @@ def kill(t, gun="vandal", headshot=False, fired=5, degrees=2.0, speed=20.0, numb
     return k
 
 
-def kinds(kills, conf=CONF, changes=(), named=False, name="Valorant 2026.01.01 - 10.00.00.01.DVR"):
-    return [s.kind for s in pick.scenes(name, named, kills, list(changes), conf)]
+def kinds(kills, conf=CONF, changes=(), named=False, name="Valorant 2026.01.01 - 10.00.00.01.DVR", won=(), damaged=()):
+    return [s.kind for s in pick.scenes(name, named, kills, list(changes), conf, won, damaged)]
 
 
 def slow(n):
@@ -60,7 +61,7 @@ def test_three_kills_with_nothing_special(last):
 
 def test_against_the_odds_is_only_for_whole_rounds():
     """单独一两杀不因为人少就剪；手枪开了几枪才爆头的也一样"""
-    assert kinds([kill(10, alive=(1, 3))]) == [] and kinds([kill(10, alive=(1, 2)), kill(30, alive=(1, 1))]) == []
+    assert kinds([kill(10, alive=(1, 3))]) == [] and kinds([kill(10, alive=(2, 4)), kill(30, alive=(2, 3))]) == []
     assert kinds([kill(10, gun="ghost", headshot=True, fired=3)]) == []
 
 
@@ -144,18 +145,134 @@ def test_what_makes_a_sniper_kill_hard():
     assert pick.difficulty(Foe(1.5, 30, 0, 9, None)) == pytest.approx(16)        # 早看见了，慢慢追过去的
 
 
+TAP = dict(fired=1, headshot=True)
+CHANGES = [30.0, 90.0]                       # 三个回合：0 到 30、30 到 90、90 以后
+
+
 def test_several_scenes_in_one_recording():
-    tap, flick = kill(10, fired=1, headshot=True), kill(120, degrees=40, speed=500, fired=1)
-    a = [tap, kill(50), kill(55), kill(60, number=3), kill(65, number=4), flick]
-    found = pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, a, [30.0, 90.0], CONF)
-    assert [(s.kind, s.short) for s in found] == [("1tap", True), ("4k", False), ("flick", True)]
+    tap, flick = kill(100, **TAP), kill(120, degrees=40, speed=500, fired=1)
+    a = [kill(50), kill(55), kill(60, number=3), kill(65, number=4), tap, flick]
+    found = pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, a, CHANGES, CONF)
+    assert [(s.kind, s.short) for s in found] == [("4k", False), ("1tap", True), ("flick", True)]
     assert pick.label(found) == "4k + 1tap + flick"
+
+
+@pytest.mark.parametrize("before", [[kill(10, **TAP)], [kill(5), kill(15), kill(16, number=3)]])
+def test_the_rounds_before_the_real_clip_are_left_out(before):
+    """录像存的是最后两分半，前面的回合是顺带录进来的"""
+    assert kinds(before + [kill(120, **TAP)], changes=CHANGES) == ["1tap"]
+    assert len(kinds(before + [kill(120, **TAP)], dict(CONF, leftovers=True), changes=CHANGES)) == 2
+    assert len(kinds(before + [kill(120)], changes=CHANGES)) == 1             # 后面没有可剪的，那就是它了
+
+
+@pytest.mark.parametrize("before, kind", [
+    ([kill(5), kill(10), kill(15, number=3), kill(20, number=4)], "4k"),
+    ([kill(5, alive=(1, 2)), kill(15, alive=(1, 1))], "1v2")])
+def test_four_kills_or_a_clutch_are_kept_in_any_round(before, kind):
+    assert kinds(before + [kill(120, **TAP)], changes=CHANGES) == [kind, "1tap"]
+
+
+@pytest.mark.parametrize("alive", [[(1, 1)], [(3, 3), (1, 1)], [(1, 2)]])
+def test_a_smaller_clutch_is_left_out_of_an_earlier_round(alive):
+    """只打死一个的残局，后面的回合里有可剪的就不留"""
+    before = [kill(CHANGES[0] - 4 * len(alive) + 4 * i, alive=a) for i, a in enumerate(alive)]
+    assert kinds(before, changes=CHANGES, won=CHANGES[:1]) == ["1v%d" % alive[-1][1]]
+    assert kinds(before + [kill(120, **TAP)], changes=CHANGES, won=CHANGES[:1]) == ["1tap"]
+
+
+def test_only_a_later_round_pushes_out_an_earlier_one():
+    """中间没有一回合结束的，还是同一回合；死斗没有回合；后面那些全在坏画面里剪不了的，不算"""
+    a = [kill(10, **TAP), kill(12), kill(20), kill(25, number=3), kill(40, **TAP), kill(60, **TAP)]
+    assert kinds(a[:1] + a[4:], changes=[30.0]) == ["1tap", "1tap"]
+    assert kinds(a[:1] + a[4:]) == ["1tap", "1tap", "1tap"]
+    assert kinds(a[:1] + a[4:], changes=[20.0, 30.0, 50.0], won=None) == ["1tap"] * 3
+    assert kinds(a[:1] + a[4:], changes=[30.0], damaged=[(38.0, 61.0)]) == ["1tap"]
+    assert kinds(a[:1] + a[4:], changes=[30.0], damaged=[(38.0, 50.0)]) == ["1tap"]
+    numbered = [kill(5), kill(6), kill(7, number=3), kill(20), kill(21), kill(22, number=3)]
+    assert kinds(numbered) == ["3k", "3k"] and kinds(numbered, changes=[9.0]) == ["3k"]
+
+
+@pytest.mark.parametrize("alive, changes, won, kind", [
+    ([(1, 2), (1, 1)], [40.0], [40.0], "1v2"),                                # 一打二赢了
+    ([(1, 3), (1, 2)], [40.0], [], "1v3"),                                    # 打死两个，最后没赢，也算
+    ([(1, 3), (1, 2)], [], [], "1v3"),
+    ([(2, 2), (1, 1)], [32.0], [32.0], "1v1"),                                # 最后一个是一打一，赢了
+    ([(1, 1)], [32.0], [32.0], "1v1"), ([(1, 1)], [29.0], [29.0], "1v1"),     # 比分比击杀提示早一点变也一样
+    ([(1, 2)], [60.0], [60.0], "1v2"),                                        # 打死一个，拆完包赢的
+    ([(1, 2)], [40.0], [], ""), ([(1, 1)], [40.0, 90.0], [90.0], ""),         # 打死一个，还是输了；下一回合才赢
+    ([(1, 1)], [], [], ""), ([(1, 1)], [80.0], [80.0], ""),                   # 没看到这一回合结束
+    ([(2, 2), (2, 1)], [32.0], [32.0], ""),                                   # 还有队友
+    ([(1, 3), (1, 2)], [40.0], None, ""),                                     # 死斗，没有回合
+    ([(1, 1), (1, 1)], [], [], ""),                                           # 死斗，两边一直都是一个
+    ([None, None], [32.0], [32.0], ""),                                       # 看不清几打几
+])
+def test_the_last_one_alive(alive, changes, won, kind):
+    kills = [kill(10 + 20 * i, alive=a) for i, a in enumerate(alive)]
+    shift = 30 - kills[-1].t                                  # 最后一杀都放在 30 秒
+    kills = [kill(k.t + shift, alive=k.alive) for k in kills]
+    found = pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, kills, changes, CONF, won)
+    assert [s.kind for s in found] == [kind] * bool(kind)
+    assert all(s.short == (len(alive) == 1) and len(s.kills) == len(alive) for s in found)
+
+
+def test_what_is_never_cut_apart():
+    """残局里隔得不太久的连着；用大招打死的，整个大招都留着；只有一杀、只剪几秒的不管这些"""
+    a = [kill(10, alive=(3, 3)), kill(29, alive=(1, 3)), kill(45, alive=(1, 2)), kill(70, alive=(1, 1), gun="knife")]
+    held = [["knife", 60.0, 69.5], ["knife", 90.0, 99.0], ["overdrive", 5.0, 20.0]]
+    assert pick.whole(pick.Scene("4k", a, False), held, TIMING) == [(10, 29), (29, 45), (60.0, 69.5)]
+    assert pick.whole(pick.Scene("4k", a, False), [], dict(TIMING, clutch_join=17.0)) == [(29, 45)]
+    assert pick.whole(pick.Scene("2k", [kill(10), kill(25)], False), [], TIMING) == []            # 还有队友，不是残局
+    assert pick.whole(pick.Scene("flick", a[3:], True), held, TIMING) == []
+    assert pick.whole(pick.Scene("transfer", a[2:], True), held, TIMING) == [(60.0, 69.5)]
+
+
+def test_put_away_and_taken_out_again():
+    """飞刀收起来换了几秒枪又拿出来，还是同一个大招；隔太久、中间死了或者换了回合的，是两次"""
+    s = pick.Scene("2k", [kill(50, gun="knife"), kill(52, gun="knife")], False)
+    held = [["knife", 30.5, 31.0], ["knife", 38.0, 44.0], ["overdrive", 45.0, 46.0], ["knife", 49.0, 55.0]]
+    assert pick.whole(s, held, TIMING) == [(30.5, 55.0)]
+    assert pick.whole(s, held, dict(TIMING, join=6.0)) == [(38.0, 55.0)]
+    assert pick.whole(s, held, TIMING, [36.0]) == [(38.0, 55.0)] and pick.whole(s, held, TIMING, [], [43.8]) == [(49.0, 55.0)]
+
+
+def test_carried_around_for_a_long_time():
+    """拿出来又收回去，过了很久才打死人的，从后面那一次算起；一直拿在手上的，多久都留着"""
+    s = pick.Scene("2k", [kill(50, gun="knife"), kill(52, gun="knife")], False)
+    assert pick.whole(s, [["knife", 25.0, 36.0], ["knife", 41.0, 55.0]], TIMING) == [(41.0, 55.0)]
+    assert pick.whole(s, [["knife", 31.0, 36.0], ["knife", 41.0, 55.0]], TIMING) == [(31.0, 55.0)]
+    assert pick.whole(s, [["knife", 5.0, 55.0]], TIMING) == [(5.0, 55.0)]
+    first = s._replace(kills=[kill(26), *s.kills])             # 前一次拿出来就打死过人
+    assert pick.whole(first, [["knife", 25.0, 36.0], ["knife", 41.0, 55.0]], TIMING) == [(25.0, 55.0)]
+
+
+@pytest.mark.parametrize("changes, deaths, end", [
+    ([48.0], [], 50.5), ([], [46.0], 46.0),                   # 过了一会儿才赢下来；自己也死了
+    ([48.0], [46.0], 46.0), ([46.0], [47.0], 48.5),           # 先到哪个算哪个
+    ([51.0], [25.0, 52.0], None), ([29.5], [], None),         # 隔得太久了；比分比最后一杀先变，后面没什么可等的
+])
+def test_the_end_of_a_clutch_stays_in(changes, deaths, end):
+    lost = pick.Scene("1v3", [kill(20, alive=(1, 3)), kill(30, alive=(1, 2))], False)
+    assert pick.whole(lost, [], TIMING, changes, deaths) == [(20, 30)] + ([(30, end)] if end else [])
+    mates = pick.Scene("4k", [kill(20, alive=(2, 3)), kill(30, alive=(2, 2))], False)
+    assert pick.whole(mates, [], TIMING, changes, deaths) == []
+    assert pick.whole(lost._replace(short=True), [], TIMING, changes, deaths) == []               # 只剪几秒的不等结局
+
+
+def test_three_ordinary_kills_with_a_won_duel_at_the_end():
+    a = slow(2) + [kill(50, number=3, alive=(1, 1))]
+    assert kinds(a, changes=[52.0], won=[52.0]) == ["3k"] and kinds(a) == [] and kinds(a, changes=[52.0]) == []
 
 
 def test_a_named_recording_follows_its_name():
     a = slow(3) + [kill(100, fired=1)]
     assert kinds(a, named=True, name="Valorant 2026.01.01 jett 3k") == ["3k"]
     assert kinds(a, named=True, name="Valorant 2026.01.01 jett 1tap") == ["1k"]       # 最后有击杀的那一回合
+
+
+def test_a_named_recording_with_one_kill_is_cut_very_short():
+    one, = pick.scenes("Valorant 2026.01.01 jett 1tap", True, [kill(100)], [], CONF)
+    two, = pick.scenes("Valorant 2026.01.01 jett 2k", True, [kill(100), kill(104)], [], CONF)
+    assert (one.kind, one.short, two.kind, two.short) == ("1k", True, "2k", False)
 
 
 def test_what_was_not_recorded_is_not_a_scene():

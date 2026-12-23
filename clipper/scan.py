@@ -21,13 +21,13 @@ from collections import deque
 
 import numpy as np
 
-from . import alive, enemy, files, moves, reader
+from . import ability, alive, enemy, files, moves, reader
 from .ffmpeg import encoder, pictures, run
-from .killfeed import Kill, find_rows, follow
-from .rounds import round_changes, score_digits
+from .killfeed import Kill, deaths, find_fall, find_rows, follow
+from .score import digits, round_ends
 
 VERSION = 3               # 存的东西变了就加一
-RECOGNISER = 3            # 识别办法变了就加一，旧结果会自动重做
+RECOGNISER = 5            # 识别办法变了就加一，旧结果会自动重做
 MAX_MINUTES = 90          # 比这更长的不剪，多半不是一场比赛
 BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
 
@@ -127,18 +127,20 @@ def trusted(meta):
 
 
 def recognise(folder):
-    """从扫描存下来的小图里，认出自己的每次击杀、是怎么打的、比分什么时候变"""
+    """从扫描存下来的小图里，认出自己的每次击杀、是怎么打的、每一回合什么时候结束、谁赢的、自己什么时候死、大招什么时候在手上"""
     with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
         meta = json.load(f)
-    start, times, rows, score = trusted(meta), meta["times"], [], []
+    start, times, rows, falls, held, score = trusted(meta), meta["times"], [], [], [], []
     for img in pictures(os.path.join(folder, "sheet.mp4"), reader.SCAN[:2]):
         bad = reader.broken(reader.part(img, reader.SCAN, "full"))
         rows.append([] if bad else find_rows(reader.part(img, reader.SCAN, "feed")))
-        score.append(score_digits(reader.part(img, reader.SCAN, "score")))
+        falls.append(None if bad else find_fall(reader.part(img, reader.SCAN, "feed")))
+        held.append("" if bad else ability.in_hand(reader.part(img, reader.SCAN, "ammo")))
+        score.append(digits(reader.part(img, reader.SCAN, "score")))
     order = [i for i in np.argsort(times, kind="stable") if times[i] >= start - .01 and i < len(rows)]
     ts = np.array([times[i] for i in order])
     kills = follow(ts, [rows[i] for i in order])
-    changes = round_changes(ts, [score[i] for i in order])
+    changes, won = round_ends(ts, [score[i] for i in order])
     for c in meta["clips"]:
         mine = [k for k in kills if not k.early and c["n"] > 30 and c["a"] <= k.t <= c["b"] + .12]
         recent = deque(maxlen=int(60 * (BEFORE + AFTER)))    # 几杀连着时一段会很长，只留最近两秒多
@@ -151,7 +153,9 @@ def recognise(folder):
     return dict(recogniser=RECOGNISER, name=meta["name"], size=meta["size"], info=meta["info"],
                 start=round(start, 3), holes=meta["holes"], damaged=meta.get("damaged") or [],
                 keys=meta["keys"], dts=meta["dts"], changes=[round(c, 2) for c in changes],
-                kills=[pack(k) for k in kills])
+                won=None if won is None else [round(c, 2) for c in won],
+                deaths=[round(t, 2) for t in deaths(ts, [falls[i] for i in order])],
+                held=ability.stretches(ts, [held[i] for i in order]), kills=[pack(k) for k in kills])
 
 
 def study(k, recent, info):
@@ -210,17 +214,25 @@ def missing(r, meta):
                for k in r["kills"])
 
 
+def stored(path, store, old=False):
+    """存好的识别结果。没有、或者是旧办法认的，返回 None。old：旧的也行"""
+    try:
+        with open(os.path.join(store, stem(path) + ".json"), encoding="utf-8") as f:
+            r = json.load(f)
+        return r if (old or r["recogniser"] == RECOGNISER) and r["size"] == os.path.getsize(path) else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def load(path, store, work, keep=False):
     """一个录像的识别结果。存过就直接用；有扫描的小图就从里面认；都没有、或者小图不够用，才去读原片。
     keep：把小图也打包留在 store 里。返回 (结果, 这次做了什么)"""
     name, size = stem(path), os.path.getsize(path)
     saved, packed = os.path.join(store, name + ".json"), os.path.join(store, name + ".zip")
     have = os.path.exists(packed)
-    if os.path.exists(saved) and (have or not keep):
-        with open(saved, encoding="utf-8") as f:
-            r = json.load(f)
-        if r.get("recogniser") == RECOGNISER and r["size"] == size:
-            return r, "用存好的结果"
+    r = stored(path, store) if have or not keep else None
+    if r:
+        return r, "用存好的结果"
     tmp = os.path.join(work, uuid.uuid4().hex)
     os.makedirs(tmp)
     try:

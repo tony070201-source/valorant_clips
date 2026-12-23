@@ -4,7 +4,7 @@ import os
 import re
 from collections import namedtuple
 
-from . import cutter, pick, reader, scan
+from . import cutter, pick, reader, scan, twins
 from .rounds import count, hint
 
 # 一个录像的处理结果，对应 report.csv 里的一行
@@ -52,19 +52,20 @@ def check(clip, path, info, segs):
 
 def plan(r, named, conf):
     """r 是识别结果。返回 (要剪的几处, 要留下的几段, 关键帧, 解码时间)"""
-    found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf)
-    keys, dts = r["keys"], r["dts"]
+    timing, keys, dts = dict(cutter.TIMING, **conf["timing"]), r["keys"], r["dts"]
     if len(keys) > 3 and dts[0] < 0:            # 开头那一帧解码时间为负，拼接时会错位，跳过
         keys, dts = keys[1:], dts[1:]
     damaged = [tuple(x) for x in r["damaged"]] + ([(-1e9, r["start"])] if r["start"] > .5 else [])
-    segs = cutter.segments([([k.time for k in s.kills], s.short) for s in found], keys, r["info"]["end"],
-                           r["changes"], damaged, dict(cutter.TIMING, **conf["timing"]))
+    found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf, r["won"], damaged)
+    segs = cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
+        s, r["held"], timing, r["changes"], r["deaths"])) for s in found],
+        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"])
     return found, segs, keys, dts
 
 
 def finished(name, out):
     """这个录像已经剪好的成品，没有就返回 None"""
-    kind = r"(highlight|\d+k|flick|1tap|snipe|transfer|collateral)"
+    kind = r"(highlight|\d+k|1v\d|flick|1tap|snipe|transfer|collateral)"
     for f in os.listdir(out):
         if f.startswith(name) and re.fullmatch(r" - %s( \+ %s)*\.mp4" % (kind, kind), f[len(name):]):
             return f
@@ -98,6 +99,24 @@ def look(path, named, job, keep=False):
     seconds = sum(b - a for a, b in segs)
     return Look(did, pick.label(found), seconds, os.path.getsize(path) / 1e9 * seconds / r["info"]["dur"],
                 "" if segs else why_not(r, found))
+
+
+def repeated(recordings, store, conf, failed=()):
+    """同一段存了好几遍的，只剪一份。recordings: [(路径, 改过名没有, 以前剪好了没有)]；failed 是上次没剪成的名字，
+    有别的就用别的。返回 {多余的那个的名字: 留下的那个的名字}"""
+    clips = []
+    for path, named, done in recordings:
+        r = scan.stored(path, store, done)
+        if not r:
+            continue
+        if r["recogniser"] == scan.RECOGNISER:
+            found, segs, _, _ = plan(r, named, conf)
+            times = [k.time for s in found for k in s.kills if any(a <= k.time <= b for a, b in segs)]
+        else:                                                 # 以前剪好的，旧办法认的，不值得为它重新认：当每一杀都在
+            times = [k["t"] for k in r["kills"]]
+        if times:
+            clips.append(twins.Clip(r, os.path.getmtime(path), named, done, r["name"] in failed, times))
+    return twins.spare(clips)
 
 
 def describe(clip, named, r, found, segs):
