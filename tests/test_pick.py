@@ -10,9 +10,10 @@ from clipper.moves import Move
 CONF = files.DEFAULTS
 
 
-def kill(t, gun="vandal", headshot=False, fired=5, degrees=2.0, speed=20.0, number=0, first=None, foe=None):
-    """一次普通的击杀：连开五枪，没甩枪，没爆头"""
-    k = Kill(t, number=number, gun=gun, headshot=headshot)
+def kill(t, gun="vandal", headshot=False, fired=5, degrees=2.0, speed=20.0, number=0, first=None, foe=None,
+         alive=(3, 3)):
+    """一次普通的击杀：连开五枪，没甩枪，没爆头，两边人一样多"""
+    k = Kill(t, number=number, gun=gun, headshot=headshot, alive=alive)
     k.move = Move(t - .1, t - .5 if first is None else first, fired, degrees, .1, speed)
     k.foe = foe
     return k
@@ -38,9 +39,29 @@ def test_three_ordinary_kills_are_not_enough():
     kill(50, number=3, degrees=35, speed=400),                        # 甩枪
     kill(31.5, number=3),                                             # 1.5 秒里连着两个
     kill(50, number=3, gun="operator", foe=Foe(.2, 30, 40, 5, None)),     # 难打的狙
+    kill(50, number=3, alive=(1, 3)),                                 # 一打三
+    kill(50, number=3, alive=(3, 4)),                                 # 三打四
+    kill(50, number=3, gun="marshal", headshot=True, fired=0),        # 小狙爆头
+    kill(50, number=3, gun="ghost", headshot=True, fired=3),          # 手枪爆头，开了几枪都算
 ])
 def test_three_kills_with_something_special(last):
     assert kinds(slow(2) + [last]) == ["3k"]
+
+
+@pytest.mark.parametrize("last", [
+    kill(50, number=3, alive=(4, 5)),                                 # 刚开始少一个人，很平常
+    kill(50, number=3, alive=(2, 2)), kill(50, number=3, alive=(3, 1)), kill(50, number=3, alive=None),
+    kill(50, number=3, gun="marshal"), kill(50, number=3, gun="ghost"),          # 没爆头
+    kill(50, number=3, gun="operator", headshot=True), kill(50, number=3, headshot=True),
+])
+def test_three_kills_with_nothing_special(last):
+    assert kinds(slow(2) + [last]) == []
+
+
+def test_against_the_odds_is_only_for_whole_rounds():
+    """单独一两杀不因为人少就剪；手枪开了几枪才爆头的也一样"""
+    assert kinds([kill(10, alive=(1, 3))]) == [] and kinds([kill(10, alive=(1, 2)), kill(30, alive=(1, 1))]) == []
+    assert kinds([kill(10, gun="ghost", headshot=True, fired=3)]) == []
 
 
 def test_three_kills_in_a_few_seconds():
@@ -78,6 +99,8 @@ def test_one_tap_is_one_bullet_and_a_headshot():
     assert kinds([kill(10, fired=2, headshot=True)]) == []
     assert kinds([kill(10, fired=0, headshot=True)]) == []            # 看不清开了几枪，不乱算
     assert kinds([kill(10, fired=1)]) == []
+    for gun in ("ghost", "sheriff", "marshal"):
+        assert kinds([kill(10, fired=1, headshot=True, gun=gun)]) == ["1tap"]
     for gun in ("operator", "outlaw", "bucky", "knife", ""):
         assert kinds([kill(10, fired=1, headshot=True, gun=gun)]) == []
     assert kinds([kill(10, fired=1, headshot=True)], dict(CONF, one_tap=False)) == []
