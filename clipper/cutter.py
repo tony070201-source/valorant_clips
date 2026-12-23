@@ -42,12 +42,12 @@ def ending(last, t, changes, deaths):
 
 def unbroken(whole, t, damaged, deaths):
     """从头到尾都要留着的几段（比如一整个技能），头尾各多留一秒；拿着它死的，留到死后几秒。
-    坏画面还是要绕开"""
+    坏画面还是要绕开，边上剩下的零头不到两秒就不要了"""
     out = []
     for x, y in whole:
         out.append([x - 1, min([d + t["died"] for d in deaths if x < d < y + 2] or [y + 1])])
     for x, y in damaged:
-        out = [p for a, b in out for p in ([a, min(b, x)], [max(a, y), b]) if p[1] - p[0] > .01]
+        out = [p for a, b in out for p in ([a, min(b, x)], [max(a, y), b]) if p[1] - p[0] > 2]
     return out
 
 
@@ -91,9 +91,11 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()
         else:
             segs.append([a, b])
     keys, out = np.asarray(keys), []
-    for a, b in segs:
-        a = max(a, keys[0])
-        a = float(keys[keys <= a + 1e-6][-1])               # 起点必须落在关键帧上
+    for want, b in segs:
+        want = max(want, keys[0])
+        a = float(keys[keys <= want + 1e-6][-1])            # 起点必须落在关键帧上
+        if broken_between(a, want, damaged):                # 往前找的时候跨过了坏画面：改成往后找
+            a = float(next(iter(keys[keys > want]), end))
         b = min(b, end)
         nxt = keys[keys >= b]
         into = any(max(b, x) < min(nxt[0], y) for x, y in damaged) if len(nxt) else True

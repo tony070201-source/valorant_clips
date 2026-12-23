@@ -118,6 +118,8 @@ def test_the_end_does_not_reach_into_a_damaged_stretch():
         keys = sorted([k for k in KEYS if k < last or k >= good] + [round(last, 5)])
         segs = cutter.segments([([20.0, 24.5], False)], keys, 80.0, (), [(last, good)])
         assert segs == [[14.0, last], [good, 30.5]]
+        keys = sorted([k for k in KEYS if k <= 21.25 or k > good] + [good + 4e-6])         # 起点也一样：恢复的那一刻晚了一点点
+        assert cutter.segments([([20.0, 24.5], False)], keys, 80.0, (), [(21.25, good)])[1] == [good + 4e-6, 30.5]
 
 
 def test_a_single_kill_is_cut_very_short():
@@ -162,6 +164,16 @@ def test_some_stretches_are_never_cut():
     assert cutter.segments([([20.0, 35.0], False, whole)], KEYS, 80.0, deaths=[52.0]) == [[11.0, 55.5]]
     broken = cutter.segments([([20.0, 50.0], False, whole)], KEYS, 80.0, (), [(30.0, 32.0)])
     assert broken == [[11.0, 30.0], [32.0, 56.0]]
+
+
+def test_no_scraps_beside_a_damaged_stretch():
+    """残局赢了以后画面坏了：坏画面后面剩的那一秒不要；坏到录像结尾的，更不能往回找到坏画面前面去"""
+    scene = [([20.0, 30.0], False, [(20.0, 30.0), (30.0, 41.0)])]
+    assert cutter.segments(scene, KEYS, 80.0, (), [(38.0, 40.5)]) == [[14.0, 38.0]]
+    keys = [k for k in KEYS if k <= 38.0]
+    assert cutter.segments(scene, keys, 41.5, (), [(38.0, 41.5)]) == [[14.0, 38.0]]
+    late = [([20.0], False, [(20.0, 30.0), (39.5, 44.0)])]     # 最后一个好的关键帧在坏画面前面
+    assert cutter.segments(late, keys, 45.0, (), [(38.0, 40.0)]) == [[14.0, 31.0]]
 
 
 def test_says_why_nothing_was_cut():
