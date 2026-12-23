@@ -12,26 +12,32 @@ Finds your own kills in Valorant recordings and cuts them into highlight clips a
 2. Find your own kills: the rows with a yellow outline in the kill feed, top right. A row stays for 4.75 seconds, moves up and may be hidden for a moment; it still counts once.
 3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the score at the top decides.
 4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name).
-5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one. A pause is cut out only if more than 10 seconds of it would be left, so a clip feels continuous. A clip of a single kill takes 5 seconds.
-6. Join the pieces at keyframes, without re-encoding, then read the finished clip once more and reject it if the picture is broken.
+5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one. Kills up to 10 seconds apart stay connected, so a fight feels continuous; if they are further apart, the middle is cut out. A clip of a single kill takes 5 seconds.
+6. Join the pieces at keyframes, without re-encoding, then read the finished clip once more. It gets its name only if the picture is whole and no piece has lost its end.
 
 ## Highlights in recordings without a name
 
-| Highlight | Rule | In my 319 recordings |
+| Highlight | Rule | In my 344 recordings |
 | :-- | :-- | :-- |
-| Four kills or more | in one round | 117 rounds |
-| Three kills | in one round with something special in it: two kills within 2 seconds, three within 10, or any of the highlights below | 99 of 108 rounds |
-| Flick | the view turns 20° or more in the third of a second before the shot, at a speed that covers 20° in a tenth of a second. From 10° on it counts if one or two bullets were enough | 38 kills |
-| One tap | one bullet and a headshot; sniper rifles, shotguns and knives do not count | 71 kills |
-| Spray transfer | the second enemy falls before the trigger is released | 6 times |
+| Four kills or more | in one round | 126 rounds |
+| Three kills | in one round with something special in it: two kills within 2 seconds, three within 10, a kill [against the odds](#against-the-odds), a headshot with the Marshal or a pistol, or any of the highlights below | 114 of 117 rounds |
+| Flick | the view turns 20° or more in the third of a second before the shot, at a speed that covers 20° in a tenth of a second. From 10° on it counts if one or two bullets were enough | 41 kills |
+| One tap | one bullet and a headshot; shotguns, knives and sniper rifles other than the Marshal do not count | 80 kills |
+| Spray transfer | the second enemy falls before the trigger is released | 7 times |
 | Two with one bullet | | twice |
-| Hard sniper kill | 50 points or more, see below | 39 of 85 kills |
+| Hard sniper kill | 50 points or more, see below | 37 of 81 kills |
 
 The first two rows are cut as a whole. The rows after them count only kills outside those rounds.
 
 File names help to check these rules too. Of the 31 recordings I had named `1tap`, 30 contain one by this rule, and the last one is a kill with the knife. The word `flick` is more a matter of taste: in the 33 recordings named that way the largest turn is anywhere between 2° and 74°, and half of them stay below 16°. The size is therefore a setting.
 
 Looking at the pictures of each kill, all 24 one taps drawn at random and 34 of the 35 large flicks were right. In the wrong one somebody ran past right in front of the camera, which looks like a turn.
+
+### Against the odds
+
+A kill counts as made against the odds if more enemies than players of the own side were alive just before it. Four against five does not count: one player down is ordinary at the start of a round.
+
+The portraits beside the score show who is alive. They fill up from the middle outwards and disappear when somebody falls, so it is enough to find the last place that has one. A portrait is full of detail and has a health bar below it, an empty place is a smooth strip of colour. The pictures of a third of a second are averaged first: that blurs the scenery behind the strip and leaves the portraits sharp. To choose the threshold I looked at the pictures of about 100 of the least certain among 1,824 kills. Until then the rim of a sniper scope and bright edges in the scenery had sometimes been taken for a player.
 
 ### How hard was a sniper kill?
 
@@ -74,6 +80,7 @@ The same check runs on recordings without a telling name. In all 485 recordings 
 - **A kill notice is easier to follow by its place than by its picture.** Its left edge stays within two pixels for as long as it is on screen. Names and portraits look different once a statistics overlay covers them.
 - **Turning the view is easy to measure once the picture is unrolled.** Valorant's horizontal view is fixed at 103°. Projected onto a cylinder, a turn becomes a plain shift, and comparing two pictures gives it to a fraction of a degree without recognising anything in them.
 - **Red alone does not make an enemy.** Orange walls, red flags and the scope of some weapon skins are red too, and the first version followed them happily. An outline is a thin line in a pure red; filled areas and orange go first, and so does whatever stays in place while the view turns.
+- **Picture and sound of the same moment lie up to a second apart in the file.** ffmpeg stopped reading a piece at the first packet beyond its end, whichever track that belonged to, so the other track lost its last part. Three of four joins froze for a quarter of a second, and some clips ended 0.9 seconds early. The program now reads two seconds further and drops what lies outside the piece.
 - **An assist looks almost like a kill.** Your portrait is there with a yellow frame, but the frame is half as high. Checking that both halves of the row are yellow separates the two completely.
 - **Recordings can contain recordings.** Watching an earlier clip in the overlay shows its kill feed again, smaller. A real notice always touches the right edge of the screen.
 - **`-max_error_rate` does not help.** It only changes ffmpeg's exit code. On a file with 92% of its packets damaged, ffmpeg returned the same 50 pictures with and without it.
@@ -103,10 +110,11 @@ Copy `local_config.example.json` to `local_config.json`. That file stays on your
 | Setting | Meaning |
 | :-- | :-- |
 | `captures` | The recordings folder |
+| `more_captures` | Further folders with recordings. Their clips go to the same place |
 | `output` | Where clips go: a name inside the recordings folder, or a full path. If a cloud service syncs that folder, a full path elsewhere keeps the clips out of it |
 | `store` | Where recognition results are kept |
-| `skip_words` | Recordings with these words in their name are left alone, such as those of friends |
-| `timing` | Seconds before a kill, after it and after the last one; `join` is the pause that gets cut out; `short_before` and `short_after` are for clips of one kill |
+| `skip_words` | Recordings with these words in their name are left alone, such as those of friends. A date and time leaves out a single recording |
+| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected; `short_before` and `short_after` are for clips of one kill |
 | `plain_3k` | Whether three ordinary kills in a round are cut as well |
 | `flick_degrees`, `small_flick_degrees` | How far a flick must turn, and how far if one or two bullets were enough |
 | `one_tap` | Whether one taps are cut |
@@ -130,6 +138,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | `clipper/rounds.py` | Split kills into rounds |
 | `clipper/moves.py` | Count the bullets and measure how far the view turned |
 | `clipper/enemy.py` | Follow the enemy back from a sniper shot |
+| `clipper/alive.py` | Count who is still alive on each side |
 | `clipper/pick.py` | Choose the highlights |
 | `clipper/scan.py` | Read a recording once and keep the result |
 | `clipper/cutter.py` | Choose cut points, cut, make the contact sheet |
@@ -144,8 +153,8 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做，出过错的也会再试。
 - 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
 - 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；没写几杀就剪最后有击杀的那一回合。
-- 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有甩枪、连续击杀、扫射转移、一枪爆头这一类才剪；单独一杀的看甩枪、一枪爆头和难打的狙，只留 5 秒。
+- 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；单独一杀的看甩枪、一枪爆头和难打的狙，只留 5 秒。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
-- 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒；中间空着超过 10 秒才剪掉。
+- 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒。两杀隔 10 秒以内一直连着，隔得更久就把中间剪掉。
 - 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。已经有的成品不会被覆盖，想重剪就先删掉它。
-- 把 `local_config.example.json` 复制成 `local_config.json`，可以改录像文件夹、成品放哪儿、留几秒、甩多少度才算甩枪、狙要多少分、哪些名字的录像不剪。
+- 把 `local_config.example.json` 复制成 `local_config.json`，可以改录像文件夹（可以有好几个）、成品放哪儿、留几秒、甩多少度才算甩枪、狙要多少分、哪些名字的录像不剪。

@@ -2,8 +2,9 @@
 """一个录像里挑哪些剪。
 
 改过名的录像：名字写了几杀就找那一回合，没写就取最后有击杀的那一回合。
-没改过名的录像：4 杀以上的回合；3 杀的回合，但光凑够数不算，里面要有甩枪、连续击杀这一类；
-剩下的只看单独的几下：甩枪、一枪爆头、扫射转移、一枪双杀、难打的狙。这些剪得很短。
+没改过名的录像：4 杀以上的回合；3 杀的回合，但光凑够数不算，里面要有甩枪、连续击杀这一类，
+或者是以少打多，或者有小狙、手枪的爆头；剩下的只看单独的几下：甩枪、一枪爆头、扫射转移、一枪双杀、
+难打的狙。这些剪得很短。
 标准都可以在 local_config.json 里改，见 files.DEFAULTS。
 """
 from collections import namedtuple
@@ -13,7 +14,9 @@ from .rounds import choose, count, hint, split_rounds
 
 MANY = 3                         # 一回合几杀以上算高光
 QUICK = (2, 2.0), (3, 10.0)      # 几杀在几秒之内，算连续击杀
-NOT_TAPS = SNIPERS | {"bucky", "judge", "shorty", "knife", "overdrive", ""}     # 本来就是一枪一个，或者不是枪
+PISTOLS = {"ghost", "frenzy", "sheriff", "bandit", "headhunter"}
+# 本来就是一枪一个的，或者不是枪。小狙（marshal）打身体，有护甲的一发打不死，要爆头，所以不在里面
+NOT_TAPS = SNIPERS - {"marshal"} | {"bucky", "judge", "shorty", "knife", "overdrive", ""}
 
 # 要剪的一处：kind 是 4k / flick / 1tap / transfer / collateral / snipe，short 是只留很短一段
 Scene = namedtuple("Scene", "kind kills short")
@@ -30,8 +33,19 @@ def flick(k, big, small):
 
 
 def one_tap(k):
-    """这一次开火只用了一发，而且是爆头。狙、霰弹枪和刀不算。"""
+    """这一次开火只用了一发，而且是爆头。大狙、霰弹枪和刀不算。"""
     return bool(k.move and k.headshot and k.move.fired == 1 and k.gun not in NOT_TAPS)
+
+
+def small_gun(k):
+    """小狙和手枪的爆头：都不好打，开了几枪都算"""
+    return k.headshot and k.gun in PISTOLS | {"marshal"}
+
+
+def outnumbered(k):
+    """打死他的时候，活着的人是对面多。4 打 5 不算：刚开始少一个人很平常"""
+    mine, theirs = k.alive or (0, 0)
+    return mine < theirs and (mine, theirs) != (4, 5)
 
 
 def grade(value, easy, hard, most):
@@ -77,11 +91,12 @@ def transfer(a, b):
 
 
 def special(kills, conf):
-    """这一回合不只是凑够了数：有连续击杀、扫射转移、一枪双杀，或者有一杀单独也值得剪"""
+    """这一回合不只是凑够了数：有连续击杀、扫射转移、一枪双杀，以少打多，小狙或手枪爆头，
+    或者有一杀单独也值得剪"""
     t = [k.time for k in kills]
     return (any(b - a <= seconds for n, seconds in QUICK for a, b in zip(t, t[n - 1:])) or
             any(transfer(a, b) or collateral(a, b) for a, b in zip(kills, kills[1:])) or
-            any(single(k, conf) for k in kills))
+            any(outnumbered(k) or small_gun(k) or single(k, conf) for k in kills))
 
 
 # ---------------------------------------------------------------- 一个录像

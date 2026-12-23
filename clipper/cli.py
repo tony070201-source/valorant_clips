@@ -98,18 +98,18 @@ class Report(object):
             self.rows[name] = [name, r.state, r.kills, "%.0f" % r.seconds, "%.2f" % r.gb, r.note]
             self.dirty = True
 
-    def write(self, seconds=2):
-        """表格软件开着它时写不进去，返回 False，下次再写"""
-        def write():
-            with open(self.path, "w", newline="", encoding="utf-8-sig") as f:
-                csv.writer(f).writerows([self.HEAD] + [self.rows[k] for k in sorted(self.rows)])
-        try:
-            if self.dirty:
-                files.patiently(write, seconds=seconds)
-                self.dirty = False
-            return True
-        except OSError:
-            return False
+    def write(self, seconds=.5):
+        """先写到旁边再换过去，写到一半关掉也不会弄丢原来的。表格软件开着它时写不进去，返回 False，下次再写"""
+        if self.dirty:
+            try:
+                with open(self.path + ".part", "w", newline="", encoding="utf-8-sig") as f:
+                    csv.writer(f).writerows([self.HEAD] + [self.rows[k] for k in sorted(self.rows)])
+                files.patiently(os.replace, self.path + ".part", self.path, seconds=seconds)
+            except OSError:
+                files.remove(self.path + ".part")
+                return False
+            self.dirty = False
+        return True
 
 
 class Log(object):
@@ -151,8 +151,8 @@ def write_plan(path, looks):
         csv.writer(f).writerows([["录像", "高光", "秒", "GB", "不剪的原因"]] + rows)
 
 
-def cut_all(todo, job, say, looks, only_plan=False):
-    """第二、三步：算一算有多大，然后剪。返回 (各种结果有几个, 新成品多少 GB)"""
+def cut_all(todo, job, say, looks, only_plan=False, done=()):
+    """第二、三步：算一算有多大，然后剪。done 是以前就剪好的。返回 (各种结果有几个, 新成品多少 GB)"""
     todo = [(p, named) for p, named in todo if getattr(looks[scan.stem(p)], "seconds", 0)]
     want = [looks[scan.stem(p)] for p, _ in todo]
     free = shutil.disk_usage(job.work).free / 1e9
@@ -171,6 +171,11 @@ def cut_all(todo, job, say, looks, only_plan=False):
             report.put(name, Result("出错", note=r))
         elif r.why:
             report.put(name, Result("没剪", note=r.why))
+    unlisted = [(scan.stem(p), p, named, job) for p, named in done if scan.stem(p) not in report.rows]
+    for name, r in together(highlights.recall, unlisted):
+        if not isinstance(r, Failed):
+            report.put(name, r)
+    report.write()
 
     def full():
         return shutil.disk_usage(job.work).free < RESERVE_GB * 1e9
@@ -182,8 +187,7 @@ def cut_all(todo, job, say, looks, only_plan=False):
         count[r.state], total, n = count.get(r.state, 0) + 1, total + r.gb, n + 1
         what = "%d 杀 %.0f 秒 %.2f GB" % r[1:4] if r.state == "剪好" else r.note
         say("  [%d/%d] %s  %s  %s%s" % (n, len(todo), name, r.state, what, left(since, n, len(todo) - n)))
-        if n % 20 == 0:
-            report.write()
+        report.write()
     if n < len(todo):
         say("磁盘剩余不到 %d GB，先停在这里，还有 %d 个没剪。" % (RESERVE_GB, len(todo) - n))
     if not report.write(30):
@@ -218,16 +222,19 @@ def options():
 
 
 def find(path, conf):
-    """返回 (录像文件夹, 改过名的, 没改过名的, 朋友的)"""
+    """返回 (录像文件夹, 改过名的, 没改过名的, 名字里有 skip_words 不剪的)"""
     if not os.path.isfile(path):
-        return (path,) + files.collect(path, conf["skip_words"])
+        for m in conf["more_captures"]:
+            if not os.path.isdir(m):
+                print("找不到 %s，这次先不管那里的录像。" % m)
+        return (path,) + files.collect([path] + conf["more_captures"], conf["skip_words"])
     named = not files.UNNAMED.search(os.path.basename(path))
-    return files.home_of(path), [path] * named, [path] * (not named), []
+    return files.home_of(path, conf), [path] * named, [path] * (not named), []
 
 
 def everything(path, conf, opt, store):
     """从找录像到剪完。path 是录像文件夹，或者单独一个录像"""
-    base, named, unnamed, friends = find(path, conf)
+    base, named, unnamed, skipped = find(path, conf)
     if not named and not unnamed:
         print("在 %s 里没找到 Valorant 录像。" % base)
         return
@@ -239,8 +246,10 @@ def everything(path, conf, opt, store):
     look_only = opt.scan or opt.dry_run
     if not look_only:
         os.makedirs(check, exist_ok=True)
+    have = []
     if not opt.scan and os.path.isdir(out):                  # 有成品的不重剪
-        todo = [x for x in todo if not highlights.finished(scan.stem(x[0]), out)]
+        have = [x for x in todo if highlights.finished(scan.stem(x[0]), out)]
+        todo = [x for x in todo if x not in have]
     job = highlights.Job(out, check, store, files.workdir(base, base if look_only else out), conf)
     say = Log(os.path.join(store, "log.txt"))
     since = time.monotonic()
@@ -250,7 +259,7 @@ def everything(path, conf, opt, store):
         if opt.scan:
             done, total = "出错 %d 个" % sum(isinstance(r, Failed) for r in looks.values()), 0.0
         else:
-            done, total = cut_all(todo, job, say, looks, opt.dry_run)
+            done, total = cut_all(todo, job, say, looks, opt.dry_run, have)
     except KeyboardInterrupt:
         print("\n已停止，下次双击会接着做。")
         return
@@ -258,14 +267,16 @@ def everything(path, conf, opt, store):
         shutil.rmtree(job.work, ignore_errors=True)
     say("完成，用时 %d 分钟。%s%s" % ((time.monotonic() - since) / 60 + 1, done,
                                  "，新成品共 %.1f GB。" % total if total else "。"))
-    if friends:
-        print("队友 / 朋友的 %d 个没剪。" % len(friends))
+    if skipped:
+        print("名字里有 skip_words 的 %d 个没剪（队友、朋友的，或者你说过不要的）。" % len(skipped))
     if not look_only:
         print("成品在 %s，截图和清单在里面的 _check 文件夹。" % out)
 
 
 def main():
     conf, opt = files.settings(), options()
+    if opt.path and os.path.isdir(opt.path):                 # 指定了文件夹，就只看那一个
+        conf["more_captures"] = []
     path = os.path.abspath(opt.path or conf["captures"] or os.path.dirname(files.ROOT))
     store = os.path.abspath(os.path.join(files.ROOT, conf["store"]))
     os.makedirs(store, exist_ok=True)

@@ -3,6 +3,7 @@
 import hashlib
 import os
 import shutil
+import subprocess
 import threading
 import time
 
@@ -38,20 +39,85 @@ def test_removes_the_dead_time_between_kills(match, place):
     assert len(segs) == 2 and segs[0][1] < 12.5 < 21 < segs[1][0]
     dst = os.path.join(place.out, "x.mp4")
     cutter.cut(match, segs, dst, r["keys"], r["dts"], place.work)
-    highlights.check(dst, r["info"], sum(b - a for a, b in segs))
-    t = np.array(sorted(p for _, _, p, _ in reader.packets(dst, [])))
-    assert np.diff(t).max() < .2                              # 接口处画面不停顿
+    highlights.check(dst, match, r["info"], segs)
+
+
+def times(path, which):
+    return np.array(sorted(p for _, _, p, _ in reader.packets(path, [], which=which)))
+
+
+@pytest.fixture
+def scattered(match, tmp_path):
+    return fake.scatter(match, str(tmp_path / "Valorant 2026.01.04 jett 3k.mp4"))
+
+
+@pytest.mark.parametrize("which", ["v:0", "a:0"])
+def test_keeps_every_picture_and_sound_up_to_the_cut(scattered, place, which):
+    """画面和声音在文件里前后差将近 1 秒，也不能在接口和结尾少一截"""
+    r, kills = place.examine(scattered)
+    segs = [[2.0, 9.0], [14.0, 16.5], [22.0, 31.0]]
+    dst = os.path.join(place.out, "x.mp4")
+    cutter.cut(scattered, segs, dst, r["keys"], r["dts"], place.work)
+    source, want, off = times(scattered, which), [], 0.0
+    half = 0 if which == "v:0" else 512 / 48000.0              # 声音一包有 21 毫秒长，中间那一刻在里面的才算
+    for a, b in segs:
+        want += list(off + source[(source + half >= a - .001) & (source + half < b - .001)] - a)
+        off += b - a
+    got = times(dst, which)
+    assert len(got) == len(want) and np.ptp(got - want) < .002 and abs(got[0] - want[0]) < .025
+    assert np.diff([q for _, q, _, _ in reader.packets(dst, [], which=which)]).min() > 0
+    highlights.check(dst, scattered, r["info"], segs)
+
+
+def test_notices_when_a_piece_lost_its_end(scattered, place, monkeypatch):
+    r, _ = place.examine(scattered)
+    segs, dst = [[2.0, 9.0], [22.0, 31.0]], os.path.join(place.out, "x.mp4")
+    monkeypatch.setattr(cutter, "MORE", -.001)                 # 读到切点就停
+    cutter.cut(scattered, segs, dst, r["keys"], r["dts"], place.work)
+    with pytest.raises(RuntimeError, match="少了"):
+        highlights.check(dst, scattered, r["info"], segs)
+
+
+def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path):
+    """原片里本来就缺了几张画面，不是剪坏的"""
+    p = str(tmp_path / "Valorant 2026.01.05 jett 3k.mp4")
+    fake._ff(["-i", match, "-c", "copy", "-bsf:v", "noise=amount=0:drop='between(pts*tb,6.3,6.7)'", p])
+    r, _ = place.examine(p)
+    dst = os.path.join(place.out, "x.mp4")
+    cutter.cut(p, [[2.0, 9.0]], dst, r["keys"], r["dts"], place.work)
+    assert np.diff(times(dst, "v:0")).max() > .3
+    highlights.check(dst, p, r["info"], [[2.0, 9.0]])
 
 
 KEYS = np.arange(0, 80, .25)
 
 
-@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (21, 1), (22, 2)])
-def test_stays_continuous_unless_the_pause_is_long(gap, pieces):
-    """击杀前留 6 秒、后留 5.5 秒；中间空着超过 10 秒才剪掉"""
+@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (12.5, 1), (13, 2), (22, 2)])
+def test_cuts_out_the_middle_when_two_kills_are_far_apart(gap, pieces):
+    """两杀隔 10 秒以内一直连着；更久就只留前一杀后 5.5 秒、后一杀前 6 秒。能剪掉的不到 1 秒就不剪"""
     segs = cutter.segments([([20.0, 20.0 + gap], False)], KEYS, 80.0)
-    assert len(segs) == pieces
-    assert segs[0][0] == 14.0 and segs[-1][1] == 20.0 + gap + 6.0
+    assert segs == ([[14.0, 26.0 + gap]] if pieces == 1 else [[14.0, 25.5], [14.0 + gap, 26.0 + gap]])
+
+
+def test_ten_seconds_are_counted_from_kill_to_kill():
+    """留得再短，10 秒以内也不剪开；每两杀之间单独看"""
+    t = dict(cutter.TIMING, before=2.0, after=1.0)
+    assert cutter.segments([([20.0, 30.0, 40.5], False)], KEYS, 80.0, timing=t) == [[18.0, 31.0], [38.5, 46.5]]
+
+
+def test_a_short_damaged_stretch_is_not_bridged():
+    """坏掉的不到 1 秒，也要绕开，不能因为短就连过去"""
+    assert cutter.segments([([20.0, 24.0], False)], KEYS, 80.0, (), [(21.5, 22.25)]) == [[14.0, 21.5], [22.25, 30.0]]
+
+
+def test_the_end_does_not_reach_into_a_damaged_stretch():
+    """坏画面从最后一个好的关键帧算起。关键帧存下来只有 5 位小数，看着可能比它早一点点，
+    终点不能因为这样就靠到坏画面后面的那一个上去"""
+    last = 21 + 1 / 3
+    for good in (22.25, 23.25):
+        keys = sorted([k for k in KEYS if k < last or k >= good] + [round(last, 5)])
+        segs = cutter.segments([([20.0, 24.5], False)], keys, 80.0, (), [(last, good)])
+        assert segs == [[14.0, last], [good, 30.5]]
 
 
 def test_a_single_kill_is_cut_very_short():
@@ -109,10 +175,25 @@ def test_kills_inside_a_damaged_stretch_are_left_out():
     assert cutter.segments([([20.0], False)], KEYS, 80.0, (), [(18.0, 22.0)]) == []
 
 
+@pytest.mark.parametrize("error", [RuntimeError("花屏"), subprocess.TimeoutExpired("ffmpeg", 1), KeyboardInterrupt()])
+def test_a_clip_gets_its_name_only_after_the_check(match, place, monkeypatch, error):
+    """没检查完就停了，不能留下一个下次会被当成剪好了的"""
+    seen = []
+
+    def check(clip, *args):
+        seen.append((os.path.dirname(clip), os.listdir(place.out)))
+        raise error
+    monkeypatch.setattr(highlights, "check", check)
+    with pytest.raises(type(error)):
+        highlights.do_one(match, True, place.job)
+    assert seen == [(place.work, ["_check"])]                  # 检查的时候它还在临时文件夹里
+    assert os.listdir(place.out) == ["_check"] and os.listdir(place.work) == []
+
+
 def test_a_broken_clip_is_not_accepted(damaged):
     info = reader.probe(damaged)
     with pytest.raises(RuntimeError, match="成品检查没通过"):
-        highlights.check(damaged, info, info["dur"])
+        highlights.check(damaged, damaged, info, [[0.0, info["dur"]]])
 
 
 def test_refuses_nonsense_cut_points(match, place):
