@@ -72,9 +72,9 @@ def graph(info, sheet, first="", last="format=rgb24"):
 
 
 # ---------------------------------------------------------------- 文件信息
-def packets(path, opt, extra=()):
-    """不解码，只列出数据包：[(第几路, 解码时间, 显示时间, 是不是关键帧)]，单位秒"""
-    _, out, _ = run(["-v", "error", "-copyts"] + list(opt) + ["-i", path, "-map", "0:v:0"] +
+def packets(path, opt, extra=(), which="v:0"):
+    """不解码，只列出数据包：[(第几路, 解码时间, 显示时间, 是不是关键帧)]，单位秒。which: v:0 是画面，a:0 是声音"""
+    _, out, _ = run(["-v", "error", "-copyts"] + list(opt) + ["-i", path, "-map", "0:" + which] +
                     list(extra or ["-c", "copy"]) + ["-f", "framecrc", "-"])
     tb = re.search(r"#tb 0: (\d+)/(\d+)", out)
     k = int(tb.group(1)) / int(tb.group(2)) if tb else 1.0

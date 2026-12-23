@@ -18,17 +18,36 @@ Job = namedtuple("Job", "out check store work conf")
 Look = namedtuple("Look", "did kinds seconds gb why", defaults=("", 0.0, 0.0, ""))
 
 
-def check(clip, info, seconds):
-    """成品从头到尾再读一遍：长度、尺寸对不对，有没有花屏"""
-    got = reader.probe(clip)
+def lost(clip, path, segs):
+    """成品里断开超过 0.1 秒、原片那里却有东西的地方：[(画面还是声音, 成品第几秒, 断开几秒)]。
+    原片自己就卡了一下的不算。"""
+    out, total = [], sum(b - a for a, b in segs)
+    for which, name in (("v:0", "画面"), ("a:0", "声音")):
+        t = sorted(p for _, _, p, _ in reader.packets(clip, [], which=which))
+        gaps = [(x, y) for x, y in zip([0.0] + t, t + [total]) if y - x > .1]
+        off, there = 0.0, []                                 # there: 原片里有的，换算成在成品里的时间
+        for a, b in segs if gaps else ():
+            there += [off + p - a for _, _, p, _ in reader.packets(
+                path, ["-ss", "%.3f" % max(a - 1, 0), "-t", "%.3f" % (b - a + 2)], which=which) if a <= p < b]
+            off += b - a
+        out += [(name, x, y - x) for x, y in gaps if any(x + .03 < p < y - .03 for p in there)]
+    return out
+
+
+def check(clip, path, info, segs):
+    """成品从头到尾再读一遍：长度、尺寸对不对，有没有花屏，接口和结尾有没有少一截"""
+    got, seconds = reader.probe(clip), sum(b - a for a, b in segs)
     if abs(got["dur"] - seconds) > 2.5 or (got["w"], got["h"]) != (info["w"], info["h"]):
         raise RuntimeError("成品检查没通过（应为 %.0f 秒，实际 %.0f 秒）" % (seconds, got["dur"]))
     bad = []
     res = reader.read(clip, got, reader.CHECK, lambda t, img: bad.append(reader.broken(img)), seconds=120)
-    lost = res.start + sum(b - a for a, b in res.holes)
-    if not bad or sum(bad) > .1 * len(bad) or lost > max(2.0, .1 * seconds):
+    unread = res.start + sum(b - a for a, b in res.holes)
+    if not bad or sum(bad) > .1 * len(bad) or unread > max(2.0, .1 * seconds):
         raise RuntimeError("成品检查没通过（%d 张图里有 %d 张花屏，%.1f 秒读不出来）" % (
-            len(bad), sum(bad), lost))
+            len(bad), sum(bad), unread))
+    gone = lost(clip, path, segs)
+    if gone:
+        raise RuntimeError("成品检查没通过（%s在第 %.1f 秒少了 %.2f 秒）" % gone[0])
 
 
 def plan(r, named, conf):
@@ -95,7 +114,7 @@ def do_one(path, named, job):
     cutter.cut(path, segs, dst, keys, dts, job.work)
     seconds = sum(b - a for a, b in segs)
     try:
-        check(dst, r["info"], seconds)
+        check(dst, path, r["info"], segs)
     except RuntimeError:
         files.remove(dst)
         raise

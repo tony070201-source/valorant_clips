@@ -18,6 +18,9 @@ TIMING = {
     "short_after": 2.0,    # 击杀后
 }
 
+MORE = 2.0      # 拼接时每段多读几秒。ffmpeg 读 mp4 时，画面和声音前后最多差 1 秒
+APART = 20.0    # 拼接时先把两段隔开几秒，多读的才不会和下一段混在一起
+
 
 def around(kills, t, short, changes, damaged):
     """一处高光（几次击杀的时间）要留下的几段 [[从, 到]]，还没对齐关键帧"""
@@ -73,10 +76,27 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING):
     return out
 
 
+def only_inside(segs, ins, outs, starts):
+    """拼接时多读了一些，只留下每段里面的：给画面、声音各一串 ffmpeg 的 bitstream filter。
+    starts 是每段从第几秒开始排，段和段之间隔着 APART 秒，扔完再合上。"""
+    picture, sound, back = [], [], ["0"]
+    for (a, b), x, y, s in zip(segs, ins, outs, starts):
+        far, shown = APART / 2, s + a - x - .001              # shown: 这一段第一张画面排在第几秒
+        picture.append("between(dts*tb,%.6f,%.6f)" % (s + y - x - .0015, s + y - x + far))
+        sound.append("between((pts+d/2)*tb,%.6f,%.6f)" % (shown - far + MORE, shown))
+        sound.append("between((pts+d/2)*tb,%.6f,%.6f)" % (shown + b - a, shown + b - a + far - MORE))
+        if s:
+            back.append("gte(DTS*TB,%.6f)" % (s - far))
+    move = "setts=pts='PTS-round(%g/TB)*(%s)':dts='DTS-round(%g/TB)*(%s)'" % ((APART, "+".join(back)) * 2)
+    return ["noise=amount=0:drop='%s',%s" % ("+".join(x), move) for x in (picture, sound)]
+
+
 def cut(path, segs, dst, keys, dts, work):
     """原画质拼接：不解码、不重新编码。
 
     切点用解码时间算，并把每段的显示时间首尾对齐，接口处不重叠、不卡顿。
+    录像里同一刻的画面和声音不存在一起，前后能差到 1 秒。读到切点就停的话，存在后面的那一路会少掉
+    最后一截：接口处画面停一下，或者结尾没了声音。所以每段多读一点，再把切点以外的扔掉。
     先写到 work 文件夹（不在网盘同步范围内），写完再改名过去。"""
     keys, dts = np.asarray(keys), np.asarray(dts)
 
@@ -92,14 +112,18 @@ def cut(path, segs, dst, keys, dts, work):
     q = os.path.abspath(path).replace("\\", "/").replace("'", "'\\''")
     lead = [a - x for (a, _), x in zip(segs, ins)]
     lead.append(lead[-1])
+    starts = [0.0]
     try:
         with open(lst, "w", encoding="utf-8") as f:
             f.write("ffconcat version 1.0\n")
             for i, (a, b) in enumerate(segs):
+                long = b - a + lead[i] - lead[i + 1] + APART
                 f.write("file 'file:%s'\ninpoint %.6f\noutpoint %.6f\nduration %.6f\n" % (
-                    q, ins[i] + .001, outs[i] - .001, b - a + lead[i] - lead[i + 1]))
-        rc, _, err = run(["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
-                          "-map", "0:v:0", "-map", "0:a?", "-c", "copy",
+                    q, ins[i] + .001, outs[i] + MORE, long))
+                starts.append(starts[-1] + long)
+        picture, sound = only_inside(segs, ins, outs, starts)
+        rc, _, err = run(["-y", "-v", "error", "-copyts", "-f", "concat", "-safe", "0", "-i", lst,
+                          "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-bsf:v", picture, "-bsf:a", sound,
                           "-avoid_negative_ts", "make_zero", "-f", "mp4", tmp], timeout=3600)
         if rc or not os.path.exists(tmp) or os.path.getsize(tmp) < 10000:
             raise RuntimeError("剪切失败: " + err.strip()[-300:])

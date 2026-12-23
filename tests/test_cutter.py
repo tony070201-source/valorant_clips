@@ -38,9 +38,54 @@ def test_removes_the_dead_time_between_kills(match, place):
     assert len(segs) == 2 and segs[0][1] < 12.5 < 21 < segs[1][0]
     dst = os.path.join(place.out, "x.mp4")
     cutter.cut(match, segs, dst, r["keys"], r["dts"], place.work)
-    highlights.check(dst, r["info"], sum(b - a for a, b in segs))
-    t = np.array(sorted(p for _, _, p, _ in reader.packets(dst, [])))
-    assert np.diff(t).max() < .2                              # 接口处画面不停顿
+    highlights.check(dst, match, r["info"], segs)
+
+
+def times(path, which):
+    return np.array(sorted(p for _, _, p, _ in reader.packets(path, [], which=which)))
+
+
+@pytest.fixture
+def scattered(match, tmp_path):
+    return fake.scatter(match, str(tmp_path / "Valorant 2026.01.04 jett 3k.mp4"))
+
+
+@pytest.mark.parametrize("which", ["v:0", "a:0"])
+def test_keeps_every_picture_and_sound_up_to_the_cut(scattered, place, which):
+    """画面和声音在文件里前后差将近 1 秒，也不能在接口和结尾少一截"""
+    r, kills = place.examine(scattered)
+    segs = [[2.0, 9.0], [14.0, 16.5], [22.0, 31.0]]
+    dst = os.path.join(place.out, "x.mp4")
+    cutter.cut(scattered, segs, dst, r["keys"], r["dts"], place.work)
+    source, want, off = times(scattered, which), [], 0.0
+    half = 0 if which == "v:0" else 512 / 48000.0              # 声音一包有 21 毫秒长，中间那一刻在里面的才算
+    for a, b in segs:
+        want += list(off + source[(source + half >= a - .001) & (source + half < b - .001)] - a)
+        off += b - a
+    got = times(dst, which)
+    assert len(got) == len(want) and np.ptp(got - want) < .002 and abs(got[0] - want[0]) < .025
+    assert np.diff([q for _, q, _, _ in reader.packets(dst, [], which=which)]).min() > 0
+    highlights.check(dst, scattered, r["info"], segs)
+
+
+def test_notices_when_a_piece_lost_its_end(scattered, place, monkeypatch):
+    r, _ = place.examine(scattered)
+    segs, dst = [[2.0, 9.0], [22.0, 31.0]], os.path.join(place.out, "x.mp4")
+    monkeypatch.setattr(cutter, "MORE", -.001)                 # 读到切点就停
+    cutter.cut(scattered, segs, dst, r["keys"], r["dts"], place.work)
+    with pytest.raises(RuntimeError, match="少了"):
+        highlights.check(dst, scattered, r["info"], segs)
+
+
+def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path):
+    """原片里本来就缺了几张画面，不是剪坏的"""
+    p = str(tmp_path / "Valorant 2026.01.05 jett 3k.mp4")
+    fake._ff(["-i", match, "-c", "copy", "-bsf:v", "noise=amount=0:drop='between(pts*tb,6.3,6.7)'", p])
+    r, _ = place.examine(p)
+    dst = os.path.join(place.out, "x.mp4")
+    cutter.cut(p, [[2.0, 9.0]], dst, r["keys"], r["dts"], place.work)
+    assert np.diff(times(dst, "v:0")).max() > .3
+    highlights.check(dst, p, r["info"], [[2.0, 9.0]])
 
 
 KEYS = np.arange(0, 80, .25)
@@ -112,7 +157,7 @@ def test_kills_inside_a_damaged_stretch_are_left_out():
 def test_a_broken_clip_is_not_accepted(damaged):
     info = reader.probe(damaged)
     with pytest.raises(RuntimeError, match="成品检查没通过"):
-        highlights.check(damaged, info, info["dur"])
+        highlights.check(damaged, damaged, info, [[0.0, info["dur"]]])
 
 
 def test_refuses_nonsense_cut_points(match, place):

@@ -166,6 +166,12 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
     return path
 
 
+def scatter(path, dst):
+    """内容不变，重新装一遍：同一刻的画面和声音在文件里前后差到将近 1 秒，真的录像就是这样存的"""
+    _ff(["-i", path, "-map", "0", "-c", "copy", "-chunk_duration", "900000", dst])
+    return dst
+
+
 def damage(path, until, since=0.0):
     """把 since 到 until 秒弄坏，坏法和真的 ShadowPlay 录像一样：数据本身是真的，但每个数据包的
     边界错开了，所以每包先是上一帧的后半截，再是下一帧的前半截，长度都合法。"""
