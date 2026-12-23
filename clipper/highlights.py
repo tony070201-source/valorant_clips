@@ -58,7 +58,7 @@ def plan(r, named, conf):
         keys, dts = keys[1:], dts[1:]
     damaged = [tuple(x) for x in r["damaged"]] + ([(-1e9, r["start"])] if r["start"] > .5 else [])
     segs = cutter.segments([([k.time for k in s.kills], s.short) for s in found], keys, r["info"]["end"],
-                           r["changes"], damaged, dict(cutter.TIMING, **conf["timing"]))
+                           r["changes"], damaged, dict(cutter.TIMING, **conf["timing"]), r["deaths"])
     return found, segs, keys, dts
 
 
