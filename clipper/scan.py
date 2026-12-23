@@ -204,8 +204,14 @@ def zip_up(folder, dst):
             z.write(os.path.join(folder, n), n)
 
 
+def missing(r, meta):
+    """有没有哪次击杀，存下来的小图里没有它前后那两秒：扫描的时候还认不出它，识别办法改进以后才认出来"""
+    return any(not k["early"] and not any(c["n"] > 30 and c["a"] <= k["t"] <= c["b"] + .12 for c in meta["clips"])
+               for k in r["kills"])
+
+
 def load(path, store, work, keep=False):
-    """一个录像的识别结果。存过就直接用；有扫描的小图就从里面认；都没有才去读原片。
+    """一个录像的识别结果。存过就直接用；有扫描的小图就从里面认；都没有、或者小图不够用，才去读原片。
     keep：把小图也打包留在 store 里。返回 (结果, 这次做了什么)"""
     name, size = stem(path), os.path.getsize(path)
     saved, packed = os.path.join(store, name + ".json"), os.path.join(store, name + ".zip")
@@ -218,19 +224,23 @@ def load(path, store, work, keep=False):
     tmp = os.path.join(work, uuid.uuid4().hex)
     os.makedirs(tmp)
     try:
-        did = "从扫描的小图里认"
+        r, did = None, "从扫描的小图里认"
         if have:
             with zipfile.ZipFile(packed) as z:
                 z.extractall(tmp)
             with open(os.path.join(tmp, "info.json"), encoding="utf-8") as f:
                 meta = json.load(f)
-            have = meta["size"] == size and "skip" not in meta
-        if not have:
+            if meta["size"] == size and "skip" not in meta:
+                r = recognise(tmp)
+                r = None if missing(r, meta) else r
+        if r is None:
             did = "读了一遍原片"
+            shutil.rmtree(tmp)
+            os.makedirs(tmp)
             watch(path, tmp)
-            if keep:
+            if keep or have:                                 # 本来就留着小图的，换成新的
                 save(packed, lambda dst: zip_up(tmp, dst))
-        r = recognise(tmp)
+            r = recognise(tmp)
         save(saved, lambda dst: write_json(r, dst))
         return r, did
     finally:

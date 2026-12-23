@@ -2,6 +2,8 @@
 """扫描：一个录像只读一遍，认出来的结果存下来以后直接用。"""
 import json
 import os
+import shutil
+import zipfile
 
 import numpy as np
 import pytest
@@ -49,6 +51,25 @@ def test_saved_results_are_used_again(tap, place, monkeypatch):
     again, did = scan.load(tap, place.store, place.work)      # 识别办法变了：用留着的小图重新认
     assert did == "从扫描的小图里认" and again["kills"] == first["kills"]
     assert scan.load(tap, place.store, place.work)[1] == "用存好的结果"
+
+
+def test_reads_the_recording_again_when_the_pictures_are_not_enough(tap, place, monkeypatch):
+    """当初没认出来的击杀，留着的小图里没有它前后那两秒：回去读原片，小图也换成新的"""
+    first, _ = scan.load(tap, place.store, place.work, keep=True)
+    packed = os.path.join(place.store, scan.stem(tap) + ".zip")
+    folder = os.path.join(place.work, "x")
+    with zipfile.ZipFile(packed) as z:
+        z.extractall(folder)
+    with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    scan.write_json(dict(meta, clips=meta["clips"][:1]), os.path.join(folder, "info.json"))
+    scan.zip_up(folder, packed)
+    shutil.rmtree(folder)
+    monkeypatch.setattr(scan, "RECOGNISER", scan.RECOGNISER + 1)
+    again, did = scan.load(tap, place.store, place.work)
+    assert did == "读了一遍原片" and again["kills"] == first["kills"]
+    with zipfile.ZipFile(packed) as z:
+        assert len(json.loads(z.read("info.json"))["clips"]) == len(meta["clips"]) == 2
 
 
 def test_another_recording_with_the_same_name_is_read_again(tap, place):
