@@ -15,7 +15,7 @@ from .rounds import choose, count, hint, split_rounds
 MANY = 3                         # 一回合几杀以上算高光
 QUICK = (2, 2.0), (3, 10.0)      # 几杀在几秒之内，算连续击杀
 PISTOLS = {"ghost", "frenzy", "sheriff", "bandit", "headhunter"}
-# 本来就是一枪一个的，或者不是枪。小狙（marshal）打身体打不死，爆头才行，所以不在里面
+# 本来就是一枪一个的，或者不是枪。小狙（marshal）打身体，有护甲的一发打不死，要爆头，所以不在里面
 NOT_TAPS = SNIPERS - {"marshal"} | {"bucky", "judge", "shorty", "knife", "overdrive", ""}
 
 # 要剪的一处：kind 是 4k / flick / 1tap / transfer / collateral / snipe，short 是只留很短一段
