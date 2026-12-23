@@ -3,6 +3,7 @@
 import hashlib
 import os
 import shutil
+import subprocess
 import threading
 import time
 
@@ -152,6 +153,21 @@ def test_kills_inside_a_damaged_stretch_are_left_out():
     segs = cutter.segments([([10.0, 20.0, 40.0], False)], KEYS, 80.0, (), [(18.0, 22.0)])
     assert segs == [[4.0, 15.5], [34.0, 46.0]]
     assert cutter.segments([([20.0], False)], KEYS, 80.0, (), [(18.0, 22.0)]) == []
+
+
+@pytest.mark.parametrize("error", [RuntimeError("花屏"), subprocess.TimeoutExpired("ffmpeg", 1), KeyboardInterrupt()])
+def test_a_clip_gets_its_name_only_after_the_check(match, place, monkeypatch, error):
+    """没检查完就停了，不能留下一个下次会被当成剪好了的"""
+    seen = []
+
+    def check(clip, *args):
+        seen.append((os.path.dirname(clip), os.listdir(place.out)))
+        raise error
+    monkeypatch.setattr(highlights, "check", check)
+    with pytest.raises(type(error)):
+        highlights.do_one(match, True, place.job)
+    assert seen == [(place.work, ["_check"])]                  # 检查的时候它还在临时文件夹里
+    assert os.listdir(place.out) == ["_check"] and os.listdir(place.work) == []
 
 
 def test_a_broken_clip_is_not_accepted(damaged):

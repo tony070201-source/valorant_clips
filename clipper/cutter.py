@@ -91,13 +91,14 @@ def only_inside(segs, ins, outs, starts):
     return ["noise=amount=0:drop='%s',%s" % ("+".join(x), move) for x in (picture, sound)]
 
 
-def cut(path, segs, dst, keys, dts, work):
+def cut(path, segs, dst, keys, dts, work, approve=lambda clip: None):
     """原画质拼接：不解码、不重新编码。
 
     切点用解码时间算，并把每段的显示时间首尾对齐，接口处不重叠、不卡顿。
     录像里同一刻的画面和声音不存在一起，前后能差到 1 秒。读到切点就停的话，存在后面的那一路会少掉
     最后一截：接口处画面停一下，或者结尾没了声音。所以每段多读一点，再把切点以外的扔掉。
-    先写到 work 文件夹（不在网盘同步范围内），写完再改名过去。"""
+    先写到 work 文件夹（不在网盘同步范围内），approve(文件) 看过没报错，才改成正式的名字放过去：
+    中途关掉、检查没通过，都不会留下一个看着像剪好了的。"""
     keys, dts = np.asarray(keys), np.asarray(dts)
 
     def dec(t):
@@ -127,6 +128,7 @@ def cut(path, segs, dst, keys, dts, work):
                           "-avoid_negative_ts", "make_zero", "-f", "mp4", tmp], timeout=3600)
         if rc or not os.path.exists(tmp) or os.path.getsize(tmp) < 10000:
             raise RuntimeError("剪切失败: " + err.strip()[-300:])
+        approve(tmp)
         files.move(tmp, dst)
     finally:
         for f in (lst, tmp):

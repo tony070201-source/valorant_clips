@@ -4,7 +4,7 @@ import os
 import re
 from collections import namedtuple
 
-from . import cutter, files, pick, reader, scan
+from . import cutter, pick, reader, scan
 from .rounds import count, hint
 
 # 一个录像的处理结果，对应 report.csv 里的一行
@@ -111,13 +111,8 @@ def do_one(path, named, job):
         return Result("没剪", note=why_not(r, found))
     n = max(count(s.kills) for s in found)
     dst = os.path.join(job.out, "%s - %s.mp4" % (name, "highlight" if named else pick.label(found)))
-    cutter.cut(path, segs, dst, keys, dts, job.work)
+    cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: check(clip, path, r["info"], segs))
     seconds = sum(b - a for a, b in segs)
-    try:
-        check(dst, path, r["info"], segs)
-    except RuntimeError:
-        files.remove(dst)
-        raise
     cutter.contact_sheet(dst, segs, [k.time for s in found for k in s.kills], os.path.join(job.check, name + ".jpg"))
     want = hint(name) if named else None
     notes = [] if named else ["%s %d 处" % (kind, sum(s.kind == kind for s in found))
