@@ -13,13 +13,19 @@ TIMING = {
     "before": 6.0,         # 每次击杀前
     "after": 5.5,          # 每次击杀后
     "last": 6.0,           # 最后一杀后面（ACE / CLUTCH 字样）
-    "join": 10.0,          # 两段之间空着超过这个秒数才剪掉中间，不然一直连着
+    "join": 10.0,          # 两次击杀隔不到这么多秒，中间一直连着；隔得更久就把中间剪掉
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 2.0,    # 击杀后
 }
 
+SKIP = 1.0      # 要剪掉的不到这么多秒就不剪了，省不下时间，画面还会跳一下
 MORE = 2.0      # 拼接时每段多读几秒。ffmpeg 读 mp4 时，画面和声音前后最多差 1 秒
 APART = 20.0    # 拼接时先把两段隔开几秒，多读的才不会和下一段混在一起
+
+
+def broken_between(end, start, damaged):
+    """从 end 到 start 之间是不是有一段画面是坏的"""
+    return any(end <= x + .1 and y - .1 <= start for x, y in damaged)
 
 
 def around(kills, t, short, changes, damaged):
@@ -34,15 +40,14 @@ def around(kills, t, short, changes, damaged):
         if last - 3 < c <= last + 15:
             stop = max(stop, c + 3.5)
     segs = []
-    for k in kills:
+    for i, k in enumerate(kills):
         a, b = k - before, stop if k == last else k + after
         for x, y in damaged:
             if y <= k:
                 a = max(a, y)
             elif x >= k:
                 b = min(b, x)
-        apart = any(segs and segs[-1][1] <= x + .1 and y - .1 <= a for x, y in damaged)
-        if segs and a - segs[-1][1] < t["join"] and not apart:
+        if segs and k - kills[i - 1] <= t["join"] and not broken_between(segs[-1][1], a, damaged):
             segs[-1][1] = max(b, segs[-1][1])
         else:
             segs.append([a, b])
@@ -69,7 +74,7 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING):
         nxt = keys[keys >= b]
         if len(nxt) and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净
             b = float(nxt[0])
-        if out and a <= out[-1][1] + .3:
+        if out and a <= out[-1][1] + SKIP and not broken_between(out[-1][1], a, damaged):
             out[-1][1] = max(b, out[-1][1])
         elif b - a > .8:
             out.append([a, b])

@@ -92,12 +92,22 @@ def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path):
 KEYS = np.arange(0, 80, .25)
 
 
-@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (21, 1), (22, 2)])
-def test_stays_continuous_unless_the_pause_is_long(gap, pieces):
-    """击杀前留 6 秒、后留 5.5 秒；中间空着超过 10 秒才剪掉"""
+@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (12.5, 1), (13, 2), (22, 2)])
+def test_cuts_out_the_middle_when_two_kills_are_far_apart(gap, pieces):
+    """两杀隔 10 秒以内一直连着；更久就只留前一杀后 5.5 秒、后一杀前 6 秒。能剪掉的不到 1 秒就不剪"""
     segs = cutter.segments([([20.0, 20.0 + gap], False)], KEYS, 80.0)
-    assert len(segs) == pieces
-    assert segs[0][0] == 14.0 and segs[-1][1] == 20.0 + gap + 6.0
+    assert segs == ([[14.0, 26.0 + gap]] if pieces == 1 else [[14.0, 25.5], [14.0 + gap, 26.0 + gap]])
+
+
+def test_ten_seconds_are_counted_from_kill_to_kill():
+    """留得再短，10 秒以内也不剪开；每两杀之间单独看"""
+    t = dict(cutter.TIMING, before=2.0, after=1.0)
+    assert cutter.segments([([20.0, 30.0, 40.5], False)], KEYS, 80.0, timing=t) == [[18.0, 31.0], [38.5, 46.5]]
+
+
+def test_a_short_damaged_stretch_is_not_bridged():
+    """坏掉的不到 1 秒，也要绕开，不能因为短就连过去"""
+    assert cutter.segments([([20.0, 24.0], False)], KEYS, 80.0, (), [(21.5, 22.25)]) == [[14.0, 21.5], [22.25, 30.0]]
 
 
 def test_a_single_kill_is_cut_very_short():
