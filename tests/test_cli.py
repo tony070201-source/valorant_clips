@@ -136,9 +136,11 @@ def test_an_error_does_not_stop_the_others():
 
 def test_goes_on_after_a_process_dies():
     jobs = [("a", "1"), ("b", "__import__('os')._exit(1)")] + [("c%d" % i, str(i)) for i in range(9)]
-    got = dict(cli.together(eval, jobs, workers=2))
-    assert set(got) == {name for name, _ in jobs} and isinstance(got["b"], cli.Failed)
-    assert got["c8"] == 8
+    got = list(cli.together(eval, jobs, workers=2))
+    assert len(got) == len(jobs)
+    got = dict(got)
+    assert isinstance(got.pop("b"), cli.Failed)
+    assert got == dict({"c%d" % i: i for i in range(9)}, a=1)               # 别的都没被连累
 
 
 def test_starts_nothing_new_once_told_to_stop():

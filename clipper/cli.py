@@ -45,6 +45,15 @@ def attempt(call, *args):
         return Failed((str(e) or repr(e)).replace("\n", " ")[:300])
 
 
+def alone(call, args):
+    """用一个单独的进程做一件事，它自己崩了也不连累别的"""
+    with ProcessPoolExecutor(1, initializer=settle) as pool:
+        try:
+            return pool.submit(attempt, call, *args).result()
+        except BrokenProcessPool:
+            return Failed("处理它的进程意外退出了，可能是内存不够")
+
+
 def together(call, jobs, stop=lambda: False, workers=WORKERS):
     """jobs: [(名字, 参数...)]，按顺序开始。谁先做完先给出谁：(名字, 结果)。stop() 说停就不再开始新的。"""
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")      # 已经是几个进程一起算了，每个里面不用再分
@@ -55,15 +64,20 @@ def together(call, jobs, stop=lambda: False, workers=WORKERS):
             try:
                 while True:
                     while todo and len(waiting) <= workers and not stop():
-                        name, *args = todo[-1]
-                        waiting[pool.submit(attempt, call, *args)] = name
+                        waiting[pool.submit(attempt, call, *todo[-1][1:])] = todo[-1]
                         todo.pop()
                     if not waiting:
                         return
                     for f in wait(waiting, return_when=FIRST_COMPLETED).done:
-                        yield waiting.pop(f), attempt(f.result)
-            except BrokenProcessPool:                       # 有一个进程意外没了：换一批新的，接着做剩下的
-                continue
+                        if isinstance(f.exception(), BrokenProcessPool):
+                            raise f.exception()
+                        yield waiting.pop(f)[0], attempt(f.result)
+            except BrokenProcessPool:
+                pass
+        # 有一个进程意外没了，当时一起在做的都断了。不知道是哪个弄的，一个一个重新做，再接着做剩下的
+        while waiting:
+            f, (name, *args) = waiting.popitem()
+            yield name, alone(call, args) if isinstance(f.exception(), BrokenProcessPool) else attempt(f.result)
 
 
 # ---------------------------------------------------------------- 记录
