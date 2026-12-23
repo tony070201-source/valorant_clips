@@ -41,12 +41,10 @@ def ending(last, t, changes, deaths, won):
     return min([stop] + [d + t["died"] for d in died])
 
 
-def unbroken(whole, t, damaged, deaths):
-    """从头到尾都要留着的几段（比如一整个技能），头尾各多留一秒；拿着它死的，留到死后几秒。
+def unbroken(whole, damaged):
+    """从头到尾都要留着的几段（比如一整个技能），头尾各多留一秒。
     坏画面还是要绕开，边上剩下的零头不到两秒就不要了"""
-    out = []
-    for x, y in whole:
-        out.append([x - 1, min([d + t["died"] for d in deaths if x < d < y + 2] or [y + 1])])
+    out = [[x - 1, y + 1] for x, y in whole]
     for x, y in damaged:
         out = [p for a, b in out for p in ([a, min(b, x)], [max(a, y), b]) if p[1] - p[0] > 2]
     return out
@@ -73,7 +71,7 @@ def around(kills, t, short, changes, damaged, deaths=(), won=(), whole=()):
             segs[-1][1] = max(b, segs[-1][1])
         else:
             segs.append([a, b])
-    return segs + unbroken(whole, t, damaged, deaths)
+    return segs + unbroken(whole, damaged)
 
 
 def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=(), won=()):

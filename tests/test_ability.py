@@ -67,5 +67,10 @@ def test_a_recording_with_an_ability_and_a_death(tmp_path, place):
     assert name == "knife" and abs(a - 4) < .5 and abs(b - 21) < .5
     (a, b), = highlights.plan(r, True, place.conf)[1]
     assert abs(a - 3) < .6 and abs(b - 24.5) < .6              # 从拿出来前 1 秒，到死后 3.5 秒
+    (a, b), = highlights.plan(dict(r, held=[]), True, place.conf)[1]
+    assert abs(a - 6) < .6 and abs(b - 24.5) < .6              # 没拿大招的：从第一杀前 6 秒，也是到死后 3.5 秒
     (a, b), = highlights.plan(dict(r, changes=[23.5], won=[23.5]), True, place.conf)[1]
     assert abs(b - 27) < .1                                   # 死了以后队友赢下来了：留到赢
+    late = dict(r, changes=[33.0], won=[33.0], kills=[dict(k, alive=[1, 2]) for k in r["kills"]])
+    (a, b), = highlights.plan(late, True, place.conf)[1]
+    assert abs(b - 27) < .1                                   # 残局可以多等一会儿，这里等到录像结束

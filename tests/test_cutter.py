@@ -164,11 +164,11 @@ def test_a_death_that_is_not_at_the_end():
 
 
 def test_some_stretches_are_never_cut():
-    """残局、一整个技能：中间不剪，头尾各多留一秒；拿着它死的留到死后 3.5 秒；坏画面还是要绕开"""
+    """残局、一整个技能：中间不剪，头尾各多留一秒，中间死没死都一样；坏画面还是要绕开"""
     whole = [(12.0, 52.0)]
     assert cutter.segments([([20.0, 50.0], False, whole)], KEYS, 80.0) == [[11.0, 56.0]]
     assert cutter.segments([([20.0, 35.0], False, whole)], KEYS, 80.0) == [[11.0, 53.0]]
-    assert cutter.segments([([20.0, 35.0], False, whole)], KEYS, 80.0, deaths=[52.0]) == [[11.0, 55.5]]
+    assert cutter.segments([([20.0, 35.0], False, whole)], KEYS, 80.0, deaths=[21.0]) == [[11.0, 53.0]]
     broken = cutter.segments([([20.0, 50.0], False, whole)], KEYS, 80.0, (), [(30.0, 32.0)])
     assert broken == [[11.0, 30.0], [32.0, 56.0]]
 

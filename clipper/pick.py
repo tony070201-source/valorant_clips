@@ -112,10 +112,11 @@ def clutch(kills, changes, won):
 
 def uses(held, kills, stops, timing):
     """同一个大招收起来一会儿又拿出来的，算同一次；不过前一次拿出来以后，要不太久就有击杀，不然全是跑路。
-    stops 是死了或者回合结束的时刻，隔着它的不算"""
-    out = []
+    拿出来很久才打死第一个的也一样，从第一杀算起。stops 是死了或者回合结束的时刻，隔着它的不算"""
+    out, first = [], kills[0].time
     for name, x, y in sorted(held, reverse=True):             # 同一个大招的排在一起，从后往前
-        wait = timing["join" if x < kills[0].time else "clutch_join"]        # 打死第一个以前，等不了那么久
+        x = first if x + timing["join"] < first < y + 1 else x
+        wait = timing["join" if x < first else "clutch_join"]                # 打死第一个以前，等不了那么久
         soon = any(x - 1 < k.time <= x + wait for k in kills)
         if out and out[-1][0] == name and out[-1][1] - y <= timing["join"] and soon and \
                 not any(y - 1 < t < out[-1][1] for t in stops):
@@ -125,21 +126,19 @@ def uses(held, kills, stops, timing):
     return out
 
 
-def whole(s, held, timing, changes=(), deaths=()):
-    """这一处里从头到尾不能剪断的几段 [(从, 到)]：残局里两杀隔得不太久的，最后一杀过后不太久就分出输赢的；
-    用大招打死的，整个大招都留着，只有一杀的除外。拿出来很久才打死第一个的，前面那段跑路不要。
-    held 见 ability.stretches，timing 见 cutter.TIMING。"""
-    out, seconds, last = [], timing["clutch_join"], s.kills[-1]
+def whole(s, held, timing, changes=(), deaths=(), won=()):
+    """这一处里从头到尾不能剪断的几段 [(从, 到)]，剪的时候头尾还会各多留一秒：
+    残局里两杀隔得不太久的，最后一杀过后不太久就分出输赢的；用大招打死的，整个大招都留着，只有一杀的除外。
+    held 见 ability.stretches，timing 见 cutter.TIMING，changes、deaths、won 见 cutter.segments。"""
+    out, seconds, last, died = [], timing["clutch_join"], s.kills[-1], timing["died"] - 1
     if not s.short:
         out += [(a.time, b.time) for a, b in zip(s.kills, s.kills[1:]) if alone(b) and b.time - a.time <= seconds]
-    if not s.short and alone(last):                           # 自己也死了，或者赢了（赢的画面也留住），先到哪个算哪个
-        ends = sorted([(d, d) for d in deaths] + [(c, c + 2.5) for c in changes])
-        out += [(last.time, y) for t, y in ends if last.time < t <= last.time + seconds][:1]
-    if len(s.kills) > 1:
-        first = s.kills[0].time
-        out += [(x if first - x <= timing["join"] else first, y)
-                for name, x, y in uses(held, s.kills, [*changes, *deaths], timing)
-                if any(k.gun == name and x - 1 < k.time < y + 1 for k in s.kills)]
+    if not s.short and alone(last):                           # 赢了就留到赢；没赢的，自己死了、回合完了，先到哪个算哪个
+        ends = sorted([(c not in won, c, c + 2.5) for c in changes] + [(True, d, d + died) for d in deaths])
+        out += [(last.time, y) for _, t, y in ends if last.time < t <= last.time + seconds][:1]
+    for name, x, y in uses(held, s.kills, [*changes, *deaths], timing) if len(s.kills) > 1 else ():
+        if any(k.gun == name and x - 1 < k.time < y + 1 for k in s.kills):               # 拿着它死的，留到死后几秒
+            out.append((x, min([d + died for d in deaths if x < d < y + 2] or [y])))
     return out
 
 
