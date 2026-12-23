@@ -81,6 +81,42 @@ def test_everything(home, monkeypatch, capsys):
     assert kept.keys() == md5(str(home / "captures" / "Highlights" / "_check")).keys()
 
 
+def test_the_list_catches_up_after_an_interrupted_run(home, monkeypatch):
+    """上次剪到一半就关掉了，或者清单一直被表格软件占着：下次把少的行补上，成品不重剪"""
+    with monkeypatch.context() as m:
+        m.setattr(cli.Report, "write", lambda *a, **kw: False)
+        clips, rows = start(m, home, "--all")
+    assert len(clips) == 3 and rows == {}
+    out = home / "captures" / "Highlights"
+    before = {n: os.stat(out / n).st_mtime_ns for n in clips}
+    again, rows = start(monkeypatch, home, "--all")
+    assert again == clips and {n: os.stat(out / n).st_mtime_ns for n in clips} == before
+    assert sorted(r["结果"] for r in rows.values()) == ["出错", "剪好", "剪好", "剪好", "没剪"]
+    r = rows["VALORANT   2026-01-02 10-00-00"]
+    assert r["击杀"] == "3" and "3k 1 处" in r["说明"] and "原片 " in r["说明"] and float(r["GB"]) > 0
+
+
+def test_a_clip_from_older_settings_is_listed_as_it_is(home, monkeypatch):
+    clips, rows = start(monkeypatch, home, "--named")
+    os.remove(home / "captures" / "Highlights" / "_check" / "report.csv")
+    (home / "local_config.json").write_text(json.dumps(dict(store=str(home / "_scan"), timing=dict(before=1))), encoding="utf-8")
+    again, rows2 = start(monkeypatch, home, "--named")
+    (old,), (new,) = rows.values(), rows2.values()
+    assert again == clips and "以前的设置" in new["说明"] and abs(float(new["秒"]) - float(old["秒"])) <= 1
+
+
+def test_the_list_is_written_after_every_clip(home, monkeypatch):
+    lengths = []
+    write = cli.Report.write
+
+    def count(self, *a, **kw):
+        lengths.append(sum(r[1] == "剪好" for r in self.rows.values()))
+        return write(self, *a, **kw)
+    monkeypatch.setattr(cli.Report, "write", count)
+    start(monkeypatch, home, "--all")
+    assert {0, 1, 2, 3} <= set(lengths)
+
+
 def test_asks_what_to_cut(home, monkeypatch):
     clips, _ = start(monkeypatch, home, answers=["1"])
     assert clips == ["Valorant 2026.01.01 jett 3k - highlight.mp4"]

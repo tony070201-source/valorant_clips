@@ -100,6 +100,31 @@ def look(path, named, job, keep=False):
                 "" if segs else why_not(r, found))
 
 
+def describe(clip, named, r, found, segs):
+    """一个成品在清单里怎么写"""
+    n, name, seconds = max(count(s.kills) for s in found), r["name"], sum(b - a for a, b in segs)
+    want = hint(name) if named else None
+    notes = [] if named else ["%s %d 处" % (kind, sum(s.kind == kind for s in found))
+                              for kind in dict.fromkeys(s.kind for s in found)]
+    notes += ["分成 %d 段拼接" % len(segs)] if len(segs) > 1 else []
+    if want and n != want:
+        notes.append("名字写 %d 杀，认出 %d 杀" % (want, n))
+    notes.append("原片 " + " + ".join("%d:%02d-%d:%02d" % (
+        a // 60, a % 60, b // 60, b % 60) for a, b in segs))
+    return Result("剪好", n, seconds, os.path.getsize(clip) / 1e9, "；".join(notes) + unread(r))
+
+
+def recall(path, named, job):
+    """已经剪好、清单里却没有的（上次剪到一半关掉了，或者清单被别的软件占着）：不重剪，只补上那一行"""
+    clip = os.path.join(job.out, finished(scan.stem(path), job.out))
+    r, _ = scan.load(path, job.store, job.work)
+    found, segs, _, _ = plan(r, named, job.conf)
+    seconds = reader.probe(clip)["dur"]
+    if segs and abs(sum(b - a for a, b in segs) - seconds) < 1:
+        return describe(clip, named, r, found, segs)
+    return Result("剪好", 0, seconds, os.path.getsize(clip) / 1e9, "按以前的设置剪的")
+
+
 def do_one(path, named, job):
     """剪一个录像。返回 Result"""
     name = scan.stem(path)
@@ -109,17 +134,7 @@ def do_one(path, named, job):
     found, segs, keys, dts = plan(r, named, job.conf)
     if not segs:
         return Result("没剪", note=why_not(r, found))
-    n = max(count(s.kills) for s in found)
     dst = os.path.join(job.out, "%s - %s.mp4" % (name, "highlight" if named else pick.label(found)))
     cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: check(clip, path, r["info"], segs))
-    seconds = sum(b - a for a, b in segs)
     cutter.contact_sheet(dst, segs, [k.time for s in found for k in s.kills], os.path.join(job.check, name + ".jpg"))
-    want = hint(name) if named else None
-    notes = [] if named else ["%s %d 处" % (kind, sum(s.kind == kind for s in found))
-                              for kind in dict.fromkeys(s.kind for s in found)]
-    notes += ["分成 %d 段拼接" % len(segs)] if len(segs) > 1 else []
-    if want and n != want:
-        notes.append("名字写 %d 杀，认出 %d 杀" % (want, n))
-    notes.append("原片 " + " + ".join("%d:%02d-%d:%02d" % (
-        a // 60, a % 60, b // 60, b % 60) for a, b in segs))
-    return Result("剪好", n, seconds, os.path.getsize(dst) / 1e9, "；".join(notes) + unread(r))
+    return describe(dst, named, r, found, segs)
