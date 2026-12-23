@@ -58,8 +58,8 @@ def plan(r, named, conf):
     damaged = [tuple(x) for x in r["damaged"]] + ([(-1e9, r["start"])] if r["start"] > .5 else [])
     found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf, r["won"], damaged)
     segs = cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
-        s, r["held"], timing, r["changes"], r["deaths"])) for s in found],
-        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"])
+        s, r["held"], timing, r["changes"], r["deaths"], r["won"] or ())) for s in found],
+        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"], r["won"] or ())
     return found, segs, keys, dts
 
 

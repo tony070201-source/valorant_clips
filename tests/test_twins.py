@@ -37,7 +37,7 @@ def test_the_older_one_stays_when_the_newer_one_misses_something():
 
 
 def test_saved_after_one_round_and_again_after_the_next():
-    """新的录像里两回合都有，可是只剪后面那一回合：前面那个三杀要从旧的里剪"""
+    """新的录像里两回合都有，可是只剪后面那一回合：前面那一回合要从旧的里剪"""
     old, late = clip("a", 0, end=70.0), [(130.0, "phantom"), (133.0, "phantom")]
     assert twins.spare([old, clip("b", 0, KILLS + late, 150.0, cut=[130.0, 133.0])]) == {}
     assert twins.spare([old, clip("b", 0, KILLS + late, 150.0)]) == {"a": "b"}
