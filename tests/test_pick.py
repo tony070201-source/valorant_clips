@@ -228,21 +228,26 @@ def test_what_is_never_cut_apart():
 
 def test_put_away_and_taken_out_again():
     """飞刀收起来换了几秒枪又拿出来，还是同一个大招；隔太久、中间死了或者换了回合的，是两次"""
-    s = pick.Scene("2k", [kill(50, gun="knife"), kill(52, gun="knife")], False)
-    held = [["knife", 30.5, 31.0], ["knife", 38.0, 44.0], ["overdrive", 45.0, 46.0], ["knife", 49.0, 55.0]]
-    assert pick.whole(s, held, TIMING) == [(30.5, 55.0)]
-    assert pick.whole(s, held, dict(TIMING, join=6.0)) == [(38.0, 55.0)]
-    assert pick.whole(s, held, TIMING, [36.0]) == [(38.0, 55.0)] and pick.whole(s, held, TIMING, [], [43.8]) == [(49.0, 55.0)]
+    s = pick.Scene("2k", [kill(46), kill(52, gun="knife")], False)
+    held = [["knife", 36.0, 36.5], ["knife", 40.0, 44.0], ["overdrive", 45.0, 46.0], ["knife", 47.0, 55.0]]
+    assert pick.whole(s, held, TIMING) == [(36.0, 55.0)]
+    assert pick.whole(s, held, TIMING, [38.0]) == [(40.0, 55.0)] and pick.whole(s, held, TIMING, [], [43.8]) == [(47.0, 55.0)]
+    twice = s._replace(kills=[kill(26, gun="knife"), *s.kills])
+    assert pick.whole(twice, [["knife", 25.0, 37.0], ["knife", 47.0, 55.0]], TIMING) == [(25.0, 55.0)]
+    assert pick.whole(twice, [["knife", 25.0, 36.5], ["knife", 47.0, 55.0]], TIMING) == [(47.0, 55.0), (25.0, 36.5)]
 
 
 def test_carried_around_for_a_long_time():
-    """拿出来又收回去，过了很久才打死人的，从后面那一次算起；一直拿在手上的，多久都留着"""
+    """拿出来 10 秒以内打死第一个的，从拿出来开始留；更久的，前面那段跑路不要，和平时一样从第一杀前 6 秒开始。
+    收回去又拿出来的，从 10 秒以内的那一次算起。打死第一个以后，中间可以等到 20 秒"""
     s = pick.Scene("2k", [kill(50, gun="knife"), kill(52, gun="knife")], False)
-    assert pick.whole(s, [["knife", 25.0, 36.0], ["knife", 41.0, 55.0]], TIMING) == [(41.0, 55.0)]
-    assert pick.whole(s, [["knife", 31.0, 36.0], ["knife", 41.0, 55.0]], TIMING) == [(31.0, 55.0)]
-    assert pick.whole(s, [["knife", 5.0, 55.0]], TIMING) == [(5.0, 55.0)]
-    first = s._replace(kills=[kill(26), *s.kills])             # 前一次拿出来就打死过人
-    assert pick.whole(first, [["knife", 25.0, 36.0], ["knife", 41.0, 55.0]], TIMING) == [(25.0, 55.0)]
+    assert pick.whole(s, [["knife", 40.0, 55.0]], TIMING) == [(40.0, 55.0)]
+    assert pick.whole(s, [["knife", 39.5, 55.0]], TIMING) == [(50, 55.0)]
+    assert pick.whole(s, [["knife", 39.5, 41.0], ["knife", 43.0, 55.0]], TIMING) == [(43.0, 55.0)]
+    more = s._replace(kills=[kill(26), *s.kills])
+    assert pick.whole(more, [["knife", 30.0, 36.0], ["knife", 41.0, 55.0]], TIMING) == [(30.0, 55.0)]
+    assert pick.whole(more, [["knife", 29.5, 36.0], ["knife", 41.0, 55.0]], TIMING) == [(41.0, 55.0)]
+    assert pick.whole(more, [["knife", 12.0, 55.0]], TIMING) == [(26, 55.0)]        # 第一杀不是用它打的，也一样
 
 
 @pytest.mark.parametrize("changes, deaths, end", [
