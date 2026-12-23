@@ -41,7 +41,7 @@ def ending(last, t, changes, deaths):
 
 
 def unbroken(whole, t, damaged, deaths):
-    """从头到尾都要留着的几段，头尾各多留一秒；自己死了的，留到死后几秒。
+    """从头到尾都要留着的几段（比如一整个技能），头尾各多留一秒；拿着它死的，留到死后几秒。
     坏画面还是要绕开"""
     out = []
     for x, y in whole:

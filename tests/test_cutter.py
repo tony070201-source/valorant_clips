@@ -155,7 +155,7 @@ def test_a_death_between_two_kills_far_apart():
 
 
 def test_some_stretches_are_never_cut():
-    """残局：中间不剪，头尾各多留一秒；自己死了的留到死后 3.5 秒；坏画面还是要绕开"""
+    """残局、一整个技能：中间不剪，头尾各多留一秒；拿着它死的留到死后 3.5 秒；坏画面还是要绕开"""
     whole = [(12.0, 52.0)]
     assert cutter.segments([([20.0, 50.0], False, whole)], KEYS, 80.0) == [[11.0, 56.0]]
     assert cutter.segments([([20.0, 35.0], False, whole)], KEYS, 80.0) == [[11.0, 53.0]]

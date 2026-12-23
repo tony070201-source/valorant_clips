@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import fake
-from clipper import ability, killfeed, scan
+from clipper import ability, highlights, killfeed, scan
 
 NAMES = ["knife", "overdrive", "tour de force"]
 
@@ -65,3 +65,5 @@ def test_a_recording_with_an_ability_and_a_death(tmp_path, place):
     assert [round(k["t"]) for k in r["kills"]] == [12, 17] and [round(t) for t in r["deaths"]] == [21]
     (name, a, b), = r["held"]
     assert name == "knife" and abs(a - 4) < .5 and abs(b - 21) < .5
+    (a, b), = highlights.plan(r, True, place.conf)[1]
+    assert abs(a - 3) < .6 and abs(b - 24.5) < .6              # 从拿出来前 1 秒，到死后 3.5 秒
