@@ -32,6 +32,14 @@ def test_how_each_kill_was_made(tap, place):
     assert os.listdir(place.work) == []
 
 
+def test_how_many_were_alive_before_each_kill(tmp_path, place):
+    """一个打三个：第 5 秒倒下一个，第 11 秒又倒下一个。看的是打死他之前，不是之后"""
+    p = fake.recording(str(tmp_path / "Valorant 2026.01.05 - 10.00.00.01.mp4"), 16, [5.0, 11.0], gun="vandal",
+                       shots=[4.875, 10.875], alive=[(0, 1, 3), (4.9, 1, 2), (10.9, 1, 1)])
+    r, _ = scan.load(p, place.store, place.work)
+    assert [scan.unpack(k).alive for k in r["kills"]] == [(1, 3), (1, 2)]
+
+
 def test_saved_results_are_used_again(tap, place, monkeypatch):
     first, _ = scan.load(tap, place.store, place.work, keep=True)
     assert sorted(os.listdir(place.store)) == [scan.stem(tap) + e for e in (".json", ".zip")]
@@ -57,14 +65,14 @@ def test_whole_matches_are_left_alone(tap, place, monkeypatch):
 
 
 def test_a_kill_survives_being_saved():
-    k = Kill(5.123456, 4.9, 9.8, 3, True, False, "sheriff", True, False, (300.0, 512.5))
+    k = Kill(5.123456, 4.9, 9.8, 3, True, False, "sheriff", True, False, (300.0, 512.5), (1, 3))
     k.move, k.foe = Move(5.0, 5.0, 1, 33.3333, .1, 420.0), Foe(.25, 30.0, 12.3456, 4.0, None)
     back = scan.unpack(json.loads(json.dumps(scan.pack(k))))
-    assert back.foe == Foe(.25, 30.0, 12.346, 4.0, None)
+    assert back.foe == Foe(.25, 30.0, 12.346, 4.0, None) and back.alive == (1, 3)
     assert (back.t, back.number, back.ult, back.gun, back.headshot) == (5.123, 3, True, "sheriff", True)
     assert tuple(back.place) == k.place and back.move.degrees == 33.333 and back.move.fired == 1
     plain = scan.unpack(scan.pack(Kill(1.0)))
-    assert plain.move is None and plain.foe is None
+    assert plain.move is None and plain.foe is None and plain.alive is None
 
 
 def test_only_sniper_kills_are_followed_back(monkeypatch):
@@ -73,7 +81,7 @@ def test_only_sniper_kills_are_followed_back(monkeypatch):
     monkeypatch.setattr(scan.enemy, "study", lambda *a, **kw: foe)
     for gun, expected in (("operator", foe), ("vandal", None)):
         k = Kill(5.0, gun=gun)
-        scan.study(k, [(4 + i / 60, None) for i in range(80)])
+        scan.study(k, [(4 + i / 60, np.zeros((580, 720, 3), np.uint8)) for i in range(80)], dict(w=1920, h=1080))
         assert k.move == shot and k.foe == expected
 
 

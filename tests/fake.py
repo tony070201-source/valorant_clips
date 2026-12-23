@@ -110,6 +110,33 @@ def ammo(n):
     return a
 
 
+def portrait(seed, mine):
+    """顶上的一个头像和它下面的血条，44 x 58（1080p）。自己这边的血条是白的，对方的是半透明的灰色"""
+    rng = np.random.default_rng(1000 + seed)
+    a = np.zeros((58, 44, 4))
+    a[2:46, 2:42, :3] = np.kron(rng.integers(0, 255, (11, 10, 3)), np.ones((4, 4, 1)))
+    a[2:46, 2:42, 3] = 255
+    a[50:56, 2:42] = (255, 255, 255, 255) if mine else (200, 200, 200, 130)
+    return a
+
+
+def heads(mine, theirs, w=1920, h=1080):
+    """屏幕最上面那一条 w x 110，两边各画几个活着的头像。界面的大小跟着屏幕高度走"""
+    u, a = h / 1080.0, np.zeros((110, 1920, 4))
+    a[34:66, 430:800] = TEAL + (150,)
+    a[34:66, 1120:1490] = RED + (150,)
+    for i in range(mine):
+        a[24:82, 708 - 66 * i:752 - 66 * i] = portrait(i, True)
+    for i in range(theirs):
+        a[24:82, 1169 + 66 * i:1213 + 66 * i] = portrait(9 + i, False)
+    if (w, h) == (1920, 1080):
+        return a
+    y, x = (np.arange(int(110 * u)) / u).astype(int), ((np.arange(w) - w / 2) / u + 960)
+    out = a[y][:, np.clip(x, 0, 1919).astype(int)]
+    out[:, (x < 0) | (x > 1919)] = 0
+    return out
+
+
 def digit(n):
     """一个比分数字，30 x 24 像素"""
     on = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg"][n]
@@ -122,9 +149,9 @@ def digit(n):
 
 
 def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16,
-              shots=(), **how):
+              shots=(), alive=(), **how):
     """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分)]；
-    shots: 什么时候开了一枪；how: 用什么打的，见 feed_row"""
+    shots: 什么时候开了一枪；alive: [(从几秒起, 自己这边几个活着, 对方几个)]；how: 用什么打的，见 feed_row"""
     work = os.path.dirname(path)
     args, chain, last, n = [], [], "base", 0
     events = sorted([(t, True) for t in kills] + [(t, False) for t in others])
@@ -148,6 +175,8 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
     for (t, s), nxt in zip(scores, list(scores[1:]) + [(seconds + 1, 0)]):
         put(digit(s), 812, 38, t, nxt[0])
         put(digit(1), 1088, 38, t, nxt[0])
+    for (t, mine, theirs), nxt in zip(alive, list(alive[1:]) + [(seconds + 1,)]):
+        put(heads(mine, theirs), 0, 0, t, nxt[0])
     marks = [0.0] + sorted(shots) + [seconds + 1]
     for i, (a, b) in enumerate(zip(marks, marks[1:])):
         if shots:
