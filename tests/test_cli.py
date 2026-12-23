@@ -218,7 +218,8 @@ def test_an_error_does_not_stop_the_others():
 
 
 def test_goes_on_after_a_process_dies():
-    jobs = [("a", "1"), ("b", "__import__('os')._exit(1)")] + [("c%d" % i, str(i)) for i in range(9)]
+    slow = "__import__('time').sleep(.2) or %d"              # 它崩的时候，别的正做到一半
+    jobs = [("a", "1"), ("b", "__import__('os')._exit(1)")] + [("c%d" % i, slow % i) for i in range(9)]
     got = list(cli.together(eval, jobs, workers=2))
     assert len(got) == len(jobs)
     got = dict(got)
