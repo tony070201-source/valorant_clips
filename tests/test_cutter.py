@@ -154,6 +154,16 @@ def test_a_death_between_two_kills_far_apart():
     assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=[20.5]) == [[17.0, 22.0]]        # 短的还是那么短
 
 
+def test_some_stretches_are_never_cut():
+    """残局：中间不剪，头尾各多留一秒；自己死了的留到死后 3.5 秒；坏画面还是要绕开"""
+    whole = [(12.0, 52.0)]
+    assert cutter.segments([([20.0, 50.0], False, whole)], KEYS, 80.0) == [[11.0, 56.0]]
+    assert cutter.segments([([20.0, 35.0], False, whole)], KEYS, 80.0) == [[11.0, 53.0]]
+    assert cutter.segments([([20.0, 35.0], False, whole)], KEYS, 80.0, deaths=[52.0]) == [[11.0, 55.5]]
+    broken = cutter.segments([([20.0, 50.0], False, whole)], KEYS, 80.0, (), [(30.0, 32.0)])
+    assert broken == [[11.0, 30.0], [32.0, 56.0]]
+
+
 def test_says_why_nothing_was_cut():
     def why(*kills, **more):
         r = dict(kills=[dict(early=e) for e in kills], holes=[], damaged=[], start=0.0)

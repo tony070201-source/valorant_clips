@@ -52,19 +52,19 @@ def check(clip, path, info, segs):
 
 def plan(r, named, conf):
     """r 是识别结果。返回 (要剪的几处, 要留下的几段, 关键帧, 解码时间)"""
-    found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf)
-    keys, dts = r["keys"], r["dts"]
+    timing, keys, dts = dict(cutter.TIMING, **conf["timing"]), r["keys"], r["dts"]
     if len(keys) > 3 and dts[0] < 0:            # 开头那一帧解码时间为负，拼接时会错位，跳过
         keys, dts = keys[1:], dts[1:]
     damaged = [tuple(x) for x in r["damaged"]] + ([(-1e9, r["start"])] if r["start"] > .5 else [])
-    segs = cutter.segments([([k.time for k in s.kills], s.short) for s in found], keys, r["info"]["end"],
-                           r["changes"], damaged, dict(cutter.TIMING, **conf["timing"]), r["deaths"])
+    found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf, r["won"])
+    segs = cutter.segments([([k.time for k in s.kills], s.short, pick.whole(s, timing, r["changes"], r["deaths"]))
+                            for s in found], keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"])
     return found, segs, keys, dts
 
 
 def finished(name, out):
     """这个录像已经剪好的成品，没有就返回 None"""
-    kind = r"(highlight|\d+k|flick|1tap|snipe|transfer|collateral)"
+    kind = r"(highlight|\d+k|1v\d|flick|1tap|snipe|transfer|collateral)"
     for f in os.listdir(out):
         if f.startswith(name) and re.fullmatch(r" - %s( \+ %s)*\.mp4" % (kind, kind), f[len(name):]):
             return f

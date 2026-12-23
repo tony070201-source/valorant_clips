@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import fake
-from clipper import scan, score
+from clipper import highlights, scan, score
 
 rng = np.random.default_rng(3)
 
@@ -66,8 +66,9 @@ def test_modes_without_rounds(states, won):
 
 
 def test_a_recording_with_two_rounds(tmp_path, place):
-    """第一回合赢了，第二回合输了"""
+    """第一回合赢了，第二回合输了：两回合各一个残局，都只打死一个，只有赢了的那个算"""
     p = fake.recording(str(tmp_path / "Valorant 2026.01.07 - 10.00.00.01.mp4"), 44, [8.0, 30.0], gun="vandal",
                        scores=[(0, 6, 2), (9, 7, 2), (36, 7, 3)], alive=[(0, 1, 1), (26, 1, 2)])
     r, _ = scan.load(p, place.store, place.work)
     assert [round(t) for t in r["changes"]] == [9, 36] and [round(t) for t in r["won"]] == [9]
+    assert [s.kind for s in highlights.plan(r, False, place.conf)[0]] == ["1v1"]

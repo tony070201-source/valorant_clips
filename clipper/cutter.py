@@ -14,6 +14,7 @@ TIMING = {
     "after": 5.5,          # 每次击杀后
     "last": 6.0,           # 最后一杀后面（ACE / CLUTCH 字样）
     "join": 10.0,          # 两次击杀隔不到这么多秒，中间一直连着；隔得更久就把中间剪掉
+    "clutch_join": 20.0,   # 残局（自己这边只剩自己）有东西看，隔到这么多秒也连着
     "died": 3.5,           # 杀完以后自己死了：死后再留几秒就停，不等这一回合打完
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 2.0,    # 击杀后
@@ -39,7 +40,18 @@ def ending(last, t, changes, deaths):
     return min([stop] + [d + t["died"] for d in died])
 
 
-def around(kills, t, short, changes, damaged, deaths=()):
+def unbroken(whole, t, damaged, deaths):
+    """从头到尾都要留着的几段，头尾各多留一秒；自己死了的，留到死后几秒。
+    坏画面还是要绕开"""
+    out = []
+    for x, y in whole:
+        out.append([x - 1, min([d + t["died"] for d in deaths if x < d < y + 2] or [y + 1])])
+    for x, y in damaged:
+        out = [p for a, b in out for p in ([a, min(b, x)], [max(a, y), b]) if p[1] - p[0] > .01]
+    return out
+
+
+def around(kills, t, short, changes, damaged, deaths=(), whole=()):
     """一处高光（几次击杀的时间）要留下的几段 [[从, 到]]，还没对齐关键帧"""
     kills = [k for k in kills if not any(x < k < y for x, y in damaged)]     # 坏画面里的没法剪
     if not kills:
@@ -61,16 +73,17 @@ def around(kills, t, short, changes, damaged, deaths=()):
             segs[-1][1] = max(b, segs[-1][1])
         else:
             segs.append([a, b])
-    return segs
+    return segs + unbroken(whole, t, damaged, deaths)
 
 
 def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()):
     """把要剪的几处变成要留下的几段 [[从, 到]]，头尾落在关键帧上。
-    scenes: [(几次击杀的时间, 是不是短的)]；keys 是可以下刀的关键帧；damaged 是画面坏掉的几段，绕开；
-    deaths 是自己什么时候死的。"""
+    scenes: [(几次击杀的时间, 是不是短的, 从头到尾不能剪断的几段)]，最后一样可以不写；
+    keys 是可以下刀的关键帧；damaged 是画面坏掉的几段，绕开；deaths 是自己什么时候死的。"""
     if not len(keys):
         return []
-    rough = sorted(s for kills, short in scenes for s in around(kills, timing, short, changes, damaged, deaths))
+    rough = sorted(s for kills, short, *whole in scenes
+                   for s in around(kills, timing, short, changes, damaged, deaths, *whole))
     segs = []
     for a, b in rough:                                      # 几处挨在一起、有重叠的并成一段
         if segs and a <= segs[-1][1]:

@@ -3,8 +3,8 @@
 
 改过名的录像：名字写了几杀就找那一回合，没写就取最后有击杀的那一回合。
 没改过名的录像：4 杀以上的回合；3 杀的回合，但光凑够数不算，里面要有甩枪、连续击杀这一类，
-或者是以少打多，或者有小狙、手枪的爆头；剩下的只看单独的几下：甩枪、一枪爆头、扫射转移、一枪双杀、
-难打的狙。这些剪得很短。
+或者是以少打多，或者有小狙、手枪的爆头；残局；剩下的只看单独的几下：甩枪、一枪爆头、扫射转移、
+一枪双杀、难打的狙。这些剪得很短。
 标准都可以在 local_config.json 里改，见 files.DEFAULTS。
 """
 from collections import namedtuple
@@ -18,7 +18,7 @@ PISTOLS = {"ghost", "frenzy", "sheriff", "bandit", "headhunter"}
 # 本来就是一枪一个的，或者不是枪。小狙（marshal）打身体，有护甲的一发打不死，要爆头，所以不在里面
 NOT_TAPS = SNIPERS - {"marshal"} | {"bucky", "judge", "shorty", "knife", "overdrive", ""}
 
-# 要剪的一处：kind 是 4k / flick / 1tap / transfer / collateral / snipe，short 是只留很短一段
+# 要剪的一处：kind 是 4k / 1v2 / flick / 1tap / transfer / collateral / snipe，short 是只留很短一段
 Scene = namedtuple("Scene", "kind kills short")
 
 
@@ -90,6 +90,37 @@ def transfer(a, b):
                 b.move.first <= a.move.shot + .02 < b.move.shot)
 
 
+# ---------------------------------------------------------------- 残局
+def alone(k):
+    """打死他的时候，自己这边只剩自己一个了"""
+    return bool(k.alive) and k.alive[0] == 1
+
+
+def clutch(kills, changes, won):
+    """这一回合是不是残局：一个人对着两个以上，打死了至少两个，赢没赢都算；只打死一个的，要赢下来才算。
+    changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None，都不算。
+    返回一打几，比如 "1v2"，不是残局就是空的。"""
+    mine = [k for k in kills if alone(k)]
+    if not mine or won is None:
+        return ""
+    against = max(mine[0].alive[1], 1)
+    over = [c for c in changes if mine[0].time - 3 < c <= mine[-1].time + 45]          # 包炸要等 45 秒
+    return "1v%d" % against if over and over[0] in won or against > 1 and len(mine) > 1 else ""
+
+
+def whole(s, timing, changes=(), deaths=()):
+    """这一处里从头到尾不能剪断的几段 [(从, 到)]：残局里两杀隔得不太久的，最后一杀过后不太久就分出输赢的。
+    timing 见 cutter.TIMING。"""
+    if s.short:
+        return []
+    seconds, last = timing["clutch_join"], s.kills[-1]
+    out = [(a.time, b.time) for a, b in zip(s.kills, s.kills[1:]) if alone(b) and b.time - a.time <= seconds]
+    if alone(last):                                           # 自己也死了，或者赢了（赢的画面也留住），先到哪个算哪个
+        ends = sorted([(d, d) for d in deaths] + [(c, c + 2.5) for c in changes])
+        out += [(last.time, y) for t, y in ends if last.time < t <= last.time + seconds][:1]
+    return out
+
+
 def special(kills, conf):
     """这一回合不只是凑够了数：有连续击杀、扫射转移、一枪双杀，以少打多，小狙或手枪爆头，
     或者有一杀单独也值得剪"""
@@ -100,8 +131,8 @@ def special(kills, conf):
 
 
 # ---------------------------------------------------------------- 一个录像
-def scenes(name, named, kills, changes, conf):
-    """返回 [Scene]，按时间排好"""
+def scenes(name, named, kills, changes, conf, won=()):
+    """返回 [Scene]，按时间排好。changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None"""
     kills = [k for k in kills if not k.early]                 # 录像开头就在的，击杀本身没录到
     groups = split_rounds(kills, changes)
     if named:
@@ -109,16 +140,19 @@ def scenes(name, named, kills, changes, conf):
         return [Scene("%dk" % count(best), best, False)] if best else []
     out = []
     for g in groups:
-        if count(g) > MANY or count(g) == MANY and (conf["plain_3k"] or special(g, conf)):
-            out.append(Scene("%dk" % count(g), g, False))
-            continue
-        used = []
-        for a, b in zip(g, g[1:]):
-            kind = "collateral" if collateral(a, b) else "transfer" if transfer(a, b) else ""
-            if kind:
-                out.append(Scene(kind, [a, b], True))
-                used += [a, b]
-        out += [Scene(single(k, conf), [k], True) for k in g if k not in used and single(k, conf)]
+        duel, found, used = clutch(g, changes, won), [], []
+        if count(g) > MANY or count(g) == MANY and (conf["plain_3k"] or duel or special(g, conf)):
+            found = [Scene("%dk" % count(g), g, False)]
+        elif duel:
+            found = [Scene(duel, g, len(g) == 1)]
+        else:
+            for a, b in zip(g, g[1:]):
+                kind = "collateral" if collateral(a, b) else "transfer" if transfer(a, b) else ""
+                if kind:
+                    found.append(Scene(kind, [a, b], True))
+                    used += [a, b]
+            found += [Scene(single(k, conf), [k], True) for k in g if k not in used and single(k, conf)]
+        out += found
     return sorted(out, key=lambda s: s.kills[0].time)
 
 
