@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 
 import fake
-from clipper import cutter, files, highlights, reader
+from clipper import cutter, files, highlights, reader, scan
+from clipper.killfeed import Kill
 
 
 def md5(path):
@@ -31,6 +32,78 @@ def test_one_recording_from_start_to_end(match, place):
     assert md5(match) == before                               # 原片一个字节都没动
     assert os.listdir(place.work) == []                       # 临时文件都收拾干净
     assert highlights.do_one(match, True, place.job).state == "已有"
+
+
+TWO = "Valorant 2026.01.07 - 10.00.00.01"
+NAMES = [TWO + " (1 of 2) - 3k.mp4", TWO + " (2 of 2) - 1tap.mp4"]
+
+
+@pytest.fixture(scope="module")
+def two_rounds(tmp_path_factory):
+    """没改过名的：第一回合 3 杀，15 秒时比分变，第二回合是一枪爆头"""
+    p = str(tmp_path_factory.mktemp("two") / (TWO + ".mp4"))
+    return fake.recording(p, 32, [6.0, 7.5, 9.0, 26.0], scores=[(0, 3), (15, 4)], shots=[25.875], gun="sheriff", headshot=True)
+
+
+def test_every_round_gets_a_file_of_its_own(two_rounds, place):
+    assert highlights.finished(TWO, place.out) == []
+    r = highlights.do_one(two_rounds, False, place.job)
+    assert (r.state, r.kills, r.files) == ("剪好", 3, 2) and "剪成 2 个" in r.note and "3k 1 处" in r.note and "1tap 1 处" in r.note
+    assert highlights.finished(TWO, place.out) == NAMES and highlights.do_one(two_rounds, False, place.job).state == "已有"
+    long = [reader.probe(os.path.join(place.out, n))["dur"] for n in NAMES]
+    assert r.gb == sum(os.path.getsize(os.path.join(place.out, n)) for n in NAMES) / 1e9
+    assert abs(long[0] - 18.5) < .6 and abs(long[1] - 5) < .6 and abs(sum(long) - r.seconds) < .3     # 0 到 18.5 秒、23 到 28 秒
+    assert sorted(os.listdir(place.check)) == [TWO + " (1 of 2).jpg", TWO + " (2 of 2).jpg"]
+    assert highlights.recall(two_rounds, False, place.job)[:5] == r[:5]                               # 清单丢了，补上的一样
+    conf = dict(place.conf, one_tap=False)
+    assert "以前的设置" in highlights.recall(two_rounds, False, place.job._replace(conf=conf)).note
+
+
+def test_goes_on_with_the_rounds_that_are_missing(two_rounds, place, monkeypatch):
+    """剪到一半关掉了，或者有一个没剪成：好了的不重剪，只剪缺的那个"""
+    real, tried = highlights.check, []
+
+    def check(clip, path, info, segs):
+        tried.append(segs[0][0])
+        assert segs[0][0] > 10, "第一个坏了"
+        return real(clip, path, info, segs)
+    with monkeypatch.context() as m:
+        m.setattr(highlights, "check", check)
+        with pytest.raises(AssertionError, match="第一个坏了"):
+            highlights.do_one(two_rounds, False, place.job)
+    assert len(tried) == 2 and [n for n in os.listdir(place.out) if n.endswith(".mp4")] == NAMES[1:]           # 另一个照样剪
+    second = os.path.join(place.out, NAMES[1])
+    before = os.stat(second).st_mtime_ns
+    assert highlights.finished(TWO, place.out) == []
+    monkeypatch.setattr(cutter, "contact_sheet", lambda *a: False)
+    r = highlights.do_one(two_rounds, False, place.job)
+    assert (r.state, r.files) == ("剪好", 2) and highlights.finished(TWO, place.out) == NAMES and "截图没做出来" in r.note
+    assert os.stat(second).st_mtime_ns == before
+
+
+def test_a_contact_sheet_whichever_way_it_can_be_decoded(match, tmp_path, monkeypatch):
+    """有的录像 CPU 解不出来，有的电脑没有显卡：一种办法不行就换下一种，都不行要说出来"""
+    jpg, nothing = str(tmp_path / "a.jpg"), ["-hwaccel", "nothing"]
+    monkeypatch.setattr(reader, "ways", lambda info, dense: [nothing])
+    assert not cutter.contact_sheet(match, [[0.0, 10.0]], [5.0], jpg)
+    monkeypatch.setattr(reader, "ways", lambda info, dense: [nothing, reader.CPU])
+    assert cutter.contact_sheet(match, [[0.0, 10.0]], [5.0], jpg) and os.path.getsize(jpg) > 3000
+
+
+def test_knows_its_own_clips(tmp_path):
+    def there(*names):
+        for f in tmp_path.iterdir():
+            f.unlink()
+        for n in names:
+            (tmp_path / n).write_bytes(b"")
+        return highlights.finished("a", str(tmp_path))
+    assert there("a - 3k.mp4") == ["a - 3k.mp4"] and there("a - 1tap + flick.mp4", "b - 3k.mp4") == ["a - 1tap + flick.mp4"]
+    assert there("a 01 - 3k.mp4", "a - 3k.jpg", "a - other.mp4", "a (1 of 2) - 3k.mp4", "a (3 of 3) - 3k.mp4") == []
+    assert there("a (2 of 2) - 3k.mp4", "a (1 of 2) - 4k.mp4") == ["a (1 of 2) - 4k.mp4", "a (2 of 2) - 3k.mp4"]
+    many = ["a (%d of 11) - flick.mp4" % i for i in range(1, 12)]
+    assert there(*many) == many and there(*many[1:]) == [] and there("a - highlight.mp4") == ["a - highlight.mp4"]
+    assert there("a (1 of 2) - 3k.mp4", "a - 4k.mp4") == ["a - 4k.mp4"]                              # 改了设置以后剪成了一个
+    assert there("a (1 of 2) - highlight.mp4", "a (2 of 2) - highlight.mp4") == []                   # 那是两个自己起了这种名字的录像
 
 
 def test_removes_the_dead_time_between_kills(match, place):
@@ -142,7 +215,8 @@ def test_the_end_of_a_won_round_is_kept():
 
 @pytest.mark.parametrize("died, over, stop", [
     (28.0, None, 31.5), (28.0, 33.0, 31.5),                   # 过一会儿才死的，留到死后 3.5 秒，不等输掉这一回合
-    (21.0, None, 26.0), (21.0, 30.0, 26.0),                   # 马上就死了：和平时一样，最后一杀以后至少 6 秒
+    (21.0, None, 24.5), (21.0, 30.0, 24.5),                   # 马上就死了的也一样
+    (22.0, 21.75, 25.5),                                      # 他是最后一个，一死就输了：看着可能是比分先变
     (32.0, None, 26.0), (32.0, 34.0, 35.5),                   # 十秒以后才死的，和平时一样，但也不超过死后 3.5 秒
     (32.0, 30.0, 33.5), (26.0, 24.0, 27.5), (19.0, None, 26.0),      # 分出输赢以后才死、打死他之前就死了：不管
 ])
@@ -151,10 +225,19 @@ def test_stops_soon_after_his_own_death(died, over, stop):
     assert cutter.segments([([20.0], False)], KEYS, 80.0, changes, deaths=[died]) == [[14.0, stop]]
 
 
-@pytest.mark.parametrize("died, over, stop", [(21.0, 33.0, 36.5), (28.0, 33.0, 36.5), (32.0, 34.0, 37.5), (28.0, 35.5, 31.5)])
-def test_a_round_won_after_his_death_is_kept_to_the_end(died, over, stop):
-    """自己死了，队友赢下来了：还是留到赢；最后一杀以后 15 秒还没分出输赢的，不等"""
+@pytest.mark.parametrize("died, over, stop", [
+    (21.0, 24.25, 24.5), (21.0, 33.0, 24.5), (28.0, 29.0, 31.5), (28.0, 33.0, 31.5), (32.0, 34.0, 35.5),
+    (21.0, 24.0, 27.5), (20.5, 21.0, 26.0),                   # 最后一杀以后 4 秒以内就赢了的
+])
+def test_a_round_won_after_his_death_is_not_waited_for(died, over, stop):
+    """自己死了以后是队友的视角，后来赢没赢都一样，留到死后 3.5 秒；刚杀完几秒就赢了的，才留到赢"""
     assert cutter.segments([([20.0], False)], KEYS, 80.0, [over], deaths=[died], won=[over]) == [[14.0, stop]]
+
+
+def test_two_quick_kills_and_dead_at_once():
+    """前一杀后面该留的 5.5 秒，不能把结尾拖到死后 3.5 秒以外"""
+    assert cutter.segments([([19.5, 20.0], False)], KEYS, 80.0, deaths=[20.5]) == [[13.5, 24.0]]
+    assert cutter.segments([([19.5, 20.0], False)], KEYS, 80.0) == [[13.5, 26.0]]
 
 
 def test_a_death_that_is_not_at_the_end():
@@ -192,9 +275,19 @@ def test_says_why_nothing_was_cut():
     assert why(False, start=54.0).endswith("原片有 54 秒是坏的或没读到")
 
 
+def test_a_round_that_cannot_be_cut_is_no_clip(place):
+    """改过名的，那几杀都在坏掉的那一段里：不留空的成品，说得出原因"""
+    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (20.0, 22.0)], changes=[], won=[], deaths=[], held=[], keys=KEYS,
+             dts=KEYS, damaged=[(15.0, 40.0)], holes=[], start=0.0, info=dict(end=80.0))
+    clips, why, _, _ = highlights.plan(r, True, place.conf)
+    assert clips == [] and "坏掉" in why
+    (c,), why, _, _ = highlights.plan(dict(r, damaged=[(15.0, 21.0)]), True, place.conf)
+    assert c.segs == [[21.0, 28.0]] and why == ""
+
+
 def test_never_cuts_from_the_damaged_part(damaged, place):
     r, kills = place.examine(damaged)
-    found, segs, _, _ = highlights.plan(r, True, place.conf)
+    (found, segs), = highlights.plan(r, True, place.conf)[0]
     assert segs[0][0] >= 4.0                                  # 第一杀前 4 秒有一部分是坏的，从好的地方开始
     assert highlights.do_one(damaged, True, place.job).state == "剪好"
 

@@ -21,7 +21,7 @@ def _numbered(kills):
 
 def apart(a, b, changes):
     """a 和后面的 b 是不是隔着一回合结束。比分变了以后 9 秒内的击杀仍算上一回合"""
-    return b.time - a.time > 100 or any(a.time - 3 < c and b.time > c + 9 for c in changes)
+    return b.time - a.time > 100 or any(a.time <= c + 9 < b.time for c in changes)
 
 
 def split_rounds(kills, changes):
