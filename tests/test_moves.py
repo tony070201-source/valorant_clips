@@ -75,6 +75,20 @@ def test_a_covered_digit_is_not_a_shot():
     assert moves.shots(T, seen((10, 10), (9, 9))) == [(T[9], T[10])]
 
 
+def test_when_he_was_shooting():
+    """整段录像里的开枪：一秒四张图，子弹数少了就是在开枪"""
+    t = np.arange(40) / 4
+    assert moves.firing(t, seen((25, 4), (22, 1), (18, 1), (17, 30))) == [[.75, 1.5]]
+    assert moves.firing(t, seen((25, 4), (24, 4), (23, 30))) == [[.75, 1.0], [1.75, 2.0]]
+    assert moves.firing(t, seen((25, 4), (23, 1), (25, 30))) == []                           # 只有一张读错
+    assert moves.firing(t, seen((3, 4), (25, 30))) == [] and moves.firing(t, seen((25, 4), (12, 30))) == []        # 换弹、换枪
+    assert moves.firing(t, seen((25, 4), (5, 6), (4, 6), (24, 30))) == [[2.25, 2.5]]         # 十位被盖住，25 看成 5
+    assert moves.firing(t, seen((25, 4), (4, 6), (24, 30))) == [[.75, 1.0]]
+    assert moves.firing(t, seen((25, 4), (None, 1), (23, 30))) == [[.75, 1.25]]              # 有一张没看清
+    assert moves.firing(t, seen((5, 4), (None, 20), (4, 1), (3, 9))) == [[.75, 1.75], [6.0, 6.25]]       # 开完枪就切了刀
+    assert moves.firing(t, [None] * 40) == moves.firing([], []) == []
+
+
 def frames(*shots):
     return [(t - 1 / 60, t) for t in shots]
 

@@ -175,11 +175,49 @@ def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path):
 KEYS = np.arange(0, 80, .25)
 
 
-@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (13, 1), (16.5, 1), (17, 2), (22, 2)])
+@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (13, 1), (17.5, 1), (18, 2), (22, 2)])
 def test_cuts_out_the_middle_when_two_kills_are_far_apart(gap, pieces):
-    """两杀隔 10 秒以内一直连着；更久就只留前一杀后 5.5 秒、后一杀前 6 秒。能剪掉的不超过 5 秒就不剪，跳一下像是卡了"""
+    """两杀隔 10 秒以内一直连着；更久就只留前一杀后 5.5 秒、后一杀前 6 秒。能剪掉的不超过 6 秒就不剪，跳一下像是卡了"""
     segs = cutter.segments([([20.0, 20.0 + gap], False)], KEYS, 80.0)
     assert segs == ([[14.0, 26.0 + gap]] if pieces == 1 else [[14.0, 25.5], [14.0 + gap, 26.0 + gap]])
+
+
+@pytest.mark.parametrize("fired, stop, go", [
+    ([(19.5, 20.0), (39.5, 40.0)], 22.0, 37.5),
+    ([(19.5, 23.0), (39.5, 40.0)], 25.0, 37.5),                       # 打死他以后还在打别人
+    ([(19.5, 20.0), (22.0, 29.0), (39.5, 40.0)], 31.0, 37.5),         # 一口气打的，打到什么时候都留完
+    ([(19.5, 20.0), (36.0, 37.0), (38.5, 40.0)], 22.0, 34.0),         # 打了一阵才打死他，从第一枪算起
+    ([(19.5, 20.0), (25.0, 25.25), (35.5, 35.75), (39.5, 40.0)], 27.25, 33.5),        # 平时会留的那几秒里开的枪，都看得到
+    ([(19.5, 20.0), (32.0, 33.0), (34.5, 35.0), (39.5, 40.0)], 22.0, 30.0),           # 停不到 2 秒的是一口气打的，
+    ([(19.5, 20.0), (31.0, 31.5), (34.5, 35.0), (39.5, 40.0)], 22.0, 32.5),           # 停得更久的不是
+    ([(19.5, 20.0), (29.0, 30.0), (39.5, 40.0)], 22.0, 37.5),         # 隔得很久的，半路开了几枪没打死人，不要
+    ([(12.0, 18.0), (39.5, 40.0)], 25.5, 37.5), ([(19.5, 20.0), (41.0, 42.0)], 22.0, 34.0), ([], 25.5, 34.0),    # 没看到开枪的那一边照平时的
+])
+def test_walking_between_two_kills_is_left_out(fired, stop, go):
+    """打完 2 秒就剪，下次开打以前 2 秒接上"""
+    assert cutter.segments([([20.0, 40.0], False)], KEYS, 80.0, fired=fired) == [[14.0, stop], [go, 46.0]]
+
+
+@pytest.mark.parametrize("gap, fired, pieces", [
+    (10, [(20.0, 20.0), (30.0, 30.0)], 1), (10.5, [(20.0, 20.0), (30.5, 30.5)], 2),            # 10 秒以内怎么都连着
+    (10.5, [(20.0, 20.5), (30.5, 30.5)], 1), (13, [(20.0, 22.0), (31.0, 33.0)], 1),            # 没在打的不到 6 秒
+    (17.5, [(20.0, 20.0), (28.0, 29.0), (37.5, 37.5)], 1), (17.5, [(20.0, 20.0), (37.5, 37.5)], 2),       # 半路还在打别人
+    (18, [(20.0, 20.0), (28.0, 29.0), (38.0, 38.0)], 2),
+])
+def test_a_jump_must_be_worth_it(gap, fired, pieces):
+    """剪掉的不超过 6 秒就不剪；隔得不算久、半路又开了枪的，也不剪掉那几枪"""
+    assert len(cutter.segments([([20.0, 20.0 + gap], False)], KEYS, 80.0, fired=fired)) == pieces
+
+
+def test_other_rules_do_not_care_about_the_shots():
+    """残局、一整个技能还是不剪；第一杀前面和最后一杀后面留的也不变"""
+    fired = [(20.0, 20.0), (50.0, 50.0), (53.0, 59.0)]
+    assert cutter.segments([([20.0, 50.0], False, [(20.0, 50.0)])], KEYS, 80.0, fired=fired) == [[14.0, 56.0]]
+    assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, fired=fired) == [[14.0, 22.0], [48.0, 56.0]]
+    assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, (), [(21.0, 24.0)], fired=fired) == [[14.0, 21.0], [48.0, 56.0]]
+    assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, fired=[(5.0, 70.0)]) == [[14.0, 56.0]]       # 从头打到尾
+    assert cutter.segments([([20.0, 28.0], False)], KEYS, 80.0, (), [(22.0, 24.0)], fired=[(20.0, 20.0), (28.0, 28.0)]) \
+        == [[14.0, 22.0], [24.0, 34.0]]                       # 隔不到 10 秒的，中间只少了坏画面
 
 
 def test_ten_seconds_are_counted_from_kill_to_kill():
@@ -211,8 +249,8 @@ def test_a_single_kill_is_cut_very_short():
 
 def test_scenes_that_touch_become_one_piece():
     assert cutter.segments([([20.0, 24.0, 28.0], False), ([36.0], True)], KEYS, 80.0) == [[14.0, 38.0]]
-    assert cutter.segments([([20.0], True), ([31.0], True)], KEYS, 80.0) == [[17.0, 22.0], [28.0, 33.0]]
-    assert cutter.segments([([20.0], True), ([30.0], True)], KEYS, 80.0) == [[17.0, 32.0]]
+    assert cutter.segments([([20.0], True), ([31.25], True)], KEYS, 80.0) == [[17.0, 22.0], [28.25, 33.25]]
+    assert cutter.segments([([20.0], True), ([31.0], True)], KEYS, 80.0) == [[17.0, 33.0]]
 
 
 def test_the_seconds_can_be_changed():
@@ -290,7 +328,7 @@ def test_says_why_nothing_was_cut():
 
 def test_a_round_that_cannot_be_cut_is_no_clip(place):
     """改过名的，那几杀都在坏掉的那一段里：不留空的成品，说得出原因"""
-    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (20.0, 22.0)], changes=[], won=[], deaths=[], held=[], keys=KEYS,
+    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (20.0, 22.0)], changes=[], won=[], deaths=[], held=[], fired=[], keys=KEYS,
              dts=KEYS, damaged=[(15.0, 40.0)], holes=[], start=0.0, info=dict(end=80.0))
     clips, why, _, _ = highlights.plan(r, True, place.conf)
     assert clips == [] and "坏掉" in why
