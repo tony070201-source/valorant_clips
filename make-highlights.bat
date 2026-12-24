@@ -20,7 +20,8 @@ if defined PY goto run
 
 echo.
 echo  Python was not found on this computer.
-echo  Please send a screenshot of this window to Claude.
+echo  Install Python 3.8 or newer from https://www.python.org/downloads/
+echo  and tick "Add python.exe to PATH". Then double-click this file again.
 echo.
 pause
 exit /b 1
