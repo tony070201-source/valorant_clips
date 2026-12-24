@@ -11,7 +11,7 @@ import pytest
 
 import fake
 from clipper import cli, files, highlights
-from clipper.highlights import Result
+from clipper.highlights import Look, Result
 
 
 def md5(folder):
@@ -20,6 +20,18 @@ def md5(folder):
         with open(os.path.join(folder, n), "rb") as f:
             out[n] = hashlib.md5(f.read()).hexdigest()
     return out
+
+
+def test_counts_recordings_and_clips(place, monkeypatch):
+    """一个录像可以剪出好几个，窗口里录像和成品分开数"""
+    looks = {"a": Look("看比分", "3k，snipe", 34.0, 2.0, "", 2), "b": Look("看比分", "4k", 26.0, 1.0, "", 1), "c": Look("", why="没有")}
+    done = {n: Result("剪好", 4, x.seconds, x.gb, "", x.files) for n, x in looks.items()}
+    monkeypatch.setattr(cli, "together", lambda f, args, stop=None: ((n, done[n]) for n, *_ in args))
+    said = []
+    end = cli.cut_all([(n + ".mp4", False) for n in looks], place.job, said.append, looks)
+    assert "从 2 个录像里剪 3 个，一共 1 分钟，大约 3 GB" in said[0]
+    assert any("a  剪好  4 杀 34 秒 2.00 GB，2 个" in s for s in said) and not any("GB，1 个" in s for s in said)
+    assert end == "剪好 2 个录像，新成品 3 个，共 3.0 GB"
 
 
 @pytest.fixture
@@ -73,8 +85,8 @@ def test_everything(home, monkeypatch, capsys):
     assert md5(val) == before                                           # 原片都没动
     assert not os.path.exists(home / "_valorant_clips_tmp")
     said = capsys.readouterr().out
-    assert "要剪 3 个" in said and "skip_words 的 1 个没剪" in said
-    assert "要剪 3 个" in (home / "_scan" / "log.txt").read_text(encoding="utf-8")
+    assert "从 3 个录像里剪 3 个" in said and "skip_words 的 1 个没剪" in said
+    assert "剪好 3 个录像，新成品 3 个，共 " in (home / "_scan" / "log.txt").read_text(encoding="utf-8")
     # 再双击一次：剪好的不会重剪，清单里还是每个录像一行
     kept = md5(str(home / "captures" / "Highlights" / "_check"))
     again, rows2 = start(monkeypatch, home, "--all")
@@ -274,7 +286,7 @@ def test_stops_when_the_disk_is_almost_full(home, monkeypatch, capsys):
     monkeypatch.setattr(cli, "RESERVE_GB", 10 ** 6)
     clips, rows = start(monkeypatch, home, "--named")
     said = capsys.readouterr().out
-    assert clips == [] and rows == {} and "放不下全部" in said and "还有 1 个没剪" in said
+    assert clips == [] and rows == {} and "放不下全部" in said and "还有 1 个录像没剪" in said
 
 
 def test_an_error_does_not_stop_the_others():

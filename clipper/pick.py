@@ -7,6 +7,7 @@
 一枪双杀、难打的狙。这些剪得很短。
 录像存的多半是最后两分半，真正要的在最后，前面的回合是顺带录进来的：后面的回合里有可剪的，
 前面的就只留整个回合都要的那几种（4 杀以上、有亮点的 3 杀、残局），单独的几下不要。
+一个回合一个成品，不同的回合不接在一起。
 标准都可以在 local_config.json 里改，见 files.DEFAULTS。
 """
 from collections import namedtuple
@@ -153,13 +154,14 @@ def special(kills, conf):
 
 # ---------------------------------------------------------------- 一个录像
 def scenes(name, named, kills, changes, conf, won=(), damaged=()):
-    """返回 [Scene]，按时间排好。changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None；
+    """返回 [[Scene]]：一个回合一组，放进同一个成品，都按时间排好。
+    changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None，那就全在一组；
     damaged 是画面坏掉的几段，击杀全在里面的剪不了，不算。"""
     kills = [k for k in kills if not k.early]                 # 录像开头就在的，击杀本身没录到
     groups = split_rounds(kills, changes)
     if named:
         best = choose(groups, hint(name))
-        return [Scene("%dk" % count(best), best, len(best) == 1)] if best else []
+        return [[Scene("%dk" % count(best), best, len(best) == 1)]] if best else []
     out = []                                                  # 有可剪的回合：(击杀, 要剪的几处, 是不是再靠前也要留)
     for g in groups:
         duel, found, used = clutch(g, changes, won), [], []
@@ -178,9 +180,15 @@ def scenes(name, named, kills, changes, conf, won=(), damaged=()):
         if found:
             out.append((g, found, count(g) >= MANY or bool(duel)))
     every = conf["leftovers"] or won is None
-    out = [s for i, (g, found, big) in enumerate(out) for s in found
+    out = [(g, found) for i, (g, found, big) in enumerate(out)
            if every or big or not any(apart(g[-1], later[0], changes) for later, _, _ in out[i + 1:])]
-    return sorted(out, key=lambda s: s.kills[0].time)
+    clips = []
+    for i, (g, found) in enumerate(out):
+        if i and (won is None or not apart(out[i - 1][0][-1], g[0], changes)):        # 中间没看到一回合结束的，放在一起
+            clips[-1] += found
+        else:
+            clips.append(found)
+    return [sorted(c, key=lambda s: s.kills[0].time) for c in clips]
 
 
 def label(found):
