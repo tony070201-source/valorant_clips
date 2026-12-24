@@ -133,9 +133,9 @@ def whole(s, held, timing, changes=(), deaths=()):
     out, seconds, last, died = [], timing["clutch_join"], s.kills[-1], timing["died"] - 1
     if not s.short:
         out += [(a.time, b.time) for a, b in zip(s.kills, s.kills[1:]) if alone(b) and b.time - a.time <= seconds]
-    if not s.short and alone(last):                           # 自己也死了、分出输赢了，先到哪个算哪个
-        ends = sorted([(c, c + 2.5) for c in changes] + [(d, d + died) for d in deaths])
-        out += [(last.time, y) for t, y in ends if last.time < t <= last.time + seconds][:1]
+    if not s.short and alone(last):                           # 自己也死了、分出输赢了，先到哪个算哪个；打死他以前就有了的，不等
+        ends = sorted([(c, c + 2.5) for c in changes if c > last.time - 3] + [(d, d + died) for d in deaths if d > last.time - .5])
+        out += [(last.time, y) for t, y in ends[:1] if last.time < t <= last.time + seconds]
     for name, x, y in uses(held, s.kills, [*changes, *deaths], timing) if len(s.kills) > 1 else ():
         if any(k.gun == name and x - 1 < k.time < y + 1 for k in s.kills):               # 拿着它死的，留到死后几秒
             out.append((x, min([d + died for d in deaths if x < d < y + 2] or [y])))
