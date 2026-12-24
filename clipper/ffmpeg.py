@@ -71,14 +71,8 @@ def encoder(size, dst, crf):
          "-s", "%dx%d" % size, "-r", "4", "-i", "-", "-c:v", "libx264", "-preset", "veryfast",
          "-pix_fmt", "yuv444p", "-crf", str(crf), "-f", "mp4", dst],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=FLAGS)
-    n = 0
-
-    def add(img):
-        nonlocal n
-        n += 1
-        p.stdin.write(img.tobytes())
     try:
-        yield add
+        yield lambda img: p.stdin.write(img.tobytes())
     finally:
         try:
             p.stdin.close()
@@ -86,7 +80,7 @@ def encoder(size, dst, crf):
             pass
         with p.stderr:
             log = p.stderr.read().decode("utf-8", "replace").strip()
-        if p.wait() and n:
+        if p.wait():
             raise RuntimeError("小图没存下来：" + log[-300:])
 
 
