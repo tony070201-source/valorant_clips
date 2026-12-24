@@ -81,7 +81,7 @@ def test_everything(home, monkeypatch, capsys):
         "VALORANT   2026-01-02 10-00-00": "剪好", "Valorant 2026.01.01 jett 3k": "剪好",
         "Valorant 2026.01.03 - 10.00.00.01": "剪好", "Valorant 2026.01.04 - 10.00.00.01": "没剪",
         "Valorant 2026.01.05 - 10.00.00.01": "出错"}
-    assert rows["Valorant 2026.01.03 - 10.00.00.01"]["秒"] == "5"       # 只有一杀的剪得很短
+    assert rows["Valorant 2026.01.03 - 10.00.00.01"]["秒"] == "6"       # 只有一杀的剪得很短
     assert md5(val) == before                                           # 原片都没动
     assert not os.path.exists(home / "_valorant_clips_tmp")
     said = capsys.readouterr().out

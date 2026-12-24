@@ -62,7 +62,7 @@ def plan(r, named, conf):
     found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf, r["won"], damaged)
     clips = [Clip(one, cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
         s, r["held"], timing, r["changes"], r["deaths"])) for s in one],
-        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"], r["won"] or ())) for one in found]
+        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"], r["won"] or (), r["fired"], r["talk"])) for one in found]
     clips = [c for c in clips if c.segs]
     return clips, "" if clips else why_not(r, found), keys, dts
 
