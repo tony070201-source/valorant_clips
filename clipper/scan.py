@@ -76,19 +76,14 @@ def watch(path, folder):
     info = reader.probe(path)
     if info["dur"] > MAX_MINUTES * 60:
         raise TooLong("录像有 %d 分钟，太长了，这个要单独处理" % (info["dur"] / 60))
-    enc = encoder(reader.SCAN[:2], os.path.join(folder, "sheet.mp4"), 23)
     times, rows = [], []
-
-    def sink(t, img):
-        enc.stdin.write(img.tobytes())
-        times.append(t)
-        bad = reader.broken(reader.part(img, reader.SCAN, "full"))
-        rows.append([] if bad else find_rows(reader.part(img, reader.SCAN, "feed")))
-    try:
+    with encoder(reader.SCAN[:2], os.path.join(folder, "sheet.mp4"), 23) as add:
+        def sink(t, img):
+            add(img)
+            times.append(t)
+            bad = reader.broken(reader.part(img, reader.SCAN, "full"))
+            rows.append([] if bad else find_rows(reader.part(img, reader.SCAN, "feed")))
         res = reader.read(path, info, reader.SCAN, sink)
-    finally:
-        enc.stdin.close()
-        enc.wait()
     if not times:
         last = res.steps[-1]["log"][-1:] if res.steps else []
         raise RuntimeError("解码失败：%s" % (last[0] if last else "整段都没有完好的画面"))
@@ -137,7 +132,9 @@ def recognise(folder):
         falls.append(None if bad else find_fall(reader.part(img, reader.SCAN, "feed")))
         held.append("" if bad else ability.in_hand(reader.part(img, reader.SCAN, "ammo")))
         score.append(digits(reader.part(img, reader.SCAN, "score")))
-    order = [i for i in np.argsort(times, kind="stable") if times[i] >= start - .01 and i < len(rows)]
+    if len(rows) != len(times):
+        raise RuntimeError("存下来的小图不完整：应该有 %d 张，读出来 %d 张" % (len(times), len(rows)))
+    order = [i for i in np.argsort(times, kind="stable") if times[i] >= start - .01]
     ts = np.array([times[i] for i in order])
     kills = follow(ts, [rows[i] for i in order])
     changes, won = round_ends(ts, [score[i] for i in order])

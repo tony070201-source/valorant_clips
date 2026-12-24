@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 import fake
-from clipper import cutter, files, scan
+from clipper import cutter, files, reader, scan
 from clipper.enemy import Foe
 from clipper.killfeed import Kill
 from clipper.moves import Move
@@ -70,6 +70,30 @@ def test_reads_the_recording_again_when_the_pictures_are_not_enough(tap, place, 
     assert did == "读了一遍原片" and again["kills"] == first["kills"]
     with zipfile.ZipFile(packed) as z:
         assert len(json.loads(z.read("info.json"))["clips"]) == len(meta["clips"]) == 2
+
+
+def test_says_so_when_the_small_pictures_cannot_be_stored(tap, place, monkeypatch):
+    """磁盘满了之类的：说出原因，也不能留下一个"没有击杀"的结果"""
+    real = scan.encoder
+    monkeypatch.setattr(scan, "encoder", lambda size, dst, crf: real(size, os.path.join(place.work, "没有这个文件夹", "x.mp4"), crf))
+    with pytest.raises(RuntimeError, match="(?s)小图没存下来.*No such file"):
+        scan.load(tap, place.store, place.work)
+    assert os.listdir(place.store) == [] and os.listdir(place.work) == []
+
+
+def test_never_takes_half_of_the_small_pictures_for_all(tap, place, monkeypatch):
+    real = scan.pictures
+    monkeypatch.setattr(scan, "pictures", lambda path, size: list(real(path, size))[:-1])
+    with pytest.raises(RuntimeError, match="不完整"):
+        scan.load(tap, place.store, place.work)
+    assert os.listdir(place.store) == []
+
+
+def test_a_recording_without_any_picture_says_that(tap, place, monkeypatch):
+    """一张都没解出来的，不能说成没存下来"""
+    monkeypatch.setattr(reader, "read", lambda path, info, sheet, sink: reader.Reading())
+    with pytest.raises(RuntimeError, match="解码失败"):
+        scan.load(tap, place.store, place.work)
 
 
 def test_another_recording_with_the_same_name_is_read_again(tap, place):

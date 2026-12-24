@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """运行 ffmpeg。第一次用会自动下载，装在单独的文件夹里，不影响别的软件。"""
 import collections
+import contextlib
 import os
 import queue
 import re
@@ -61,13 +62,32 @@ def run(args, binary=False, timeout=1800):
     return p.returncode, (p.stdout if binary else p.stdout.decode("utf-8", "replace")), err
 
 
+@contextlib.contextmanager
 def encoder(size, dst, crf):
-    """打开一个小视频文件，往它的 stdin 里写 rgb24 的图。画面只在本机用来重做识别。"""
-    return subprocess.Popen(
+    """with encoder(...) as add：add(rgb24 的图) 一张一张存成一个小视频。画面只在本机用来重做识别。
+    没存完整（比如磁盘满了）就报错：少了画面，会被当成那里没有击杀。"""
+    p = subprocess.Popen(
         [exe(), "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
          "-s", "%dx%d" % size, "-r", "4", "-i", "-", "-c:v", "libx264", "-preset", "veryfast",
          "-pix_fmt", "yuv444p", "-crf", str(crf), "-f", "mp4", dst],
-        stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=FLAGS)
+        stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=FLAGS)
+    n = 0
+
+    def add(img):
+        nonlocal n
+        n += 1
+        p.stdin.write(img.tobytes())
+    try:
+        yield add
+    finally:
+        try:
+            p.stdin.close()
+        except OSError:                     # 它自己已经停了，原因在日志里
+            pass
+        with p.stderr:
+            log = p.stderr.read().decode("utf-8", "replace").strip()
+        if p.wait() and n:
+            raise RuntimeError("小图没存下来：" + log[-300:])
 
 
 def pictures(path, size):
