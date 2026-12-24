@@ -5,7 +5,7 @@ import uuid
 
 import numpy as np
 
-from . import files
+from . import files, reader
 from .ffmpeg import run
 
 # 默认留几秒，可以在 local_config.json 里改
@@ -171,18 +171,19 @@ def cut(path, segs, dst, keys, dts, work, approve=lambda clip: None):
 
 
 def contact_sheet(clip, segs, kills, out_jpg):
-    """每次击杀截一张小图拼成一排，方便检查"""
+    """每次击杀截一张小图拼成一排，方便检查。返回做出来了没有"""
     pts, off = [.3], 0.0
     for a, b in segs:
         pts += [off + (k - a) + .9 for k in kills if a <= k <= b]
         off += b - a
     pts = (pts + [max(off - .7, .1)])[:8]
-    args, fc, n = [], "", len(pts)
-    for i, t in enumerate(pts):
-        args += ["-ss", "%.2f" % min(t, max(off - .3, 0)), "-i", clip]
-        fc += ("[%d:v:0]scale=480:270:force_original_aspect_ratio=decrease,"
-               "pad=480:270:-1:-1[v%d];" % (i, i))
+    n = len(pts)
+    fc = "".join("[%d:v:0]scale=480:270:force_original_aspect_ratio=decrease,pad=480:270:-1:-1[v%d];" % (i, i) for i in range(n))
     fc += "".join("[v%d]" % i for i in range(n)) + "xstack=inputs=%d:fill=black:layout=%s[o]" % (
         n, "|".join("%d_%d" % (480 * (i % 4), 270 * (i // 4)) for i in range(n)))
-    run(["-y", "-v", "error"] + args + ["-filter_complex", fc, "-map", "[o]", "-frames:v", "1",
-                                        "-q:v", "5", out_jpg])
+    for way in reader.ways(None, True):                         # AV1 的 CPU 解不出来，要用显卡
+        args = [x for t in pts for x in [*way, "-ss", "%.2f" % min(t, max(off - .3, 0)), "-i", clip]]
+        code = run(["-y", "-v", "error"] + args + ["-filter_complex", fc, "-map", "[o]", "-frames:v", "1", "-q:v", "5", out_jpg])[0]
+        if code == 0 and os.path.exists(out_jpg):
+            return True
+    return False

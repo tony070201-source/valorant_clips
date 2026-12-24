@@ -164,7 +164,7 @@ def do_one(path, named, job):
     clips, why, keys, dts = plan(r, named, job.conf)
     if why:
         return Result("没剪", note=why)
-    done, wrong = [], []
+    done, wrong, note = [], [], ""
     for i, (found, segs) in enumerate(clips, 1):
         one = title(name, i, len(clips))
         dst = os.path.join(job.out, "%s - %s.mp4" % (one, "highlight" if named else pick.label(found)))
@@ -173,9 +173,12 @@ def do_one(path, named, job):
             continue
         try:                                                  # 一个没剪成，别的回合还是要剪
             cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: check(clip, path, r["info"], segs))
-            cutter.contact_sheet(dst, segs, [k.time for s in found for k in s.kills], os.path.join(job.check, one + ".jpg"))
+            kills = [k.time for s in found for k in s.kills]
+            if not cutter.contact_sheet(dst, segs, kills, os.path.join(job.check, one + ".jpg")):
+                note = "；截图没做出来"
         except Exception as e:
             wrong.append(e)
     if wrong:
         raise wrong[0]
-    return describe(done, named, r, clips)
+    made = describe(done, named, r, clips)
+    return made._replace(note=made.note + note)

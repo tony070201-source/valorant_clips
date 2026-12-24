@@ -75,9 +75,19 @@ def test_goes_on_with_the_rounds_that_are_missing(two_rounds, place, monkeypatch
     second = os.path.join(place.out, NAMES[1])
     before = os.stat(second).st_mtime_ns
     assert highlights.finished(TWO, place.out) == []
+    monkeypatch.setattr(cutter, "contact_sheet", lambda *a: False)
     r = highlights.do_one(two_rounds, False, place.job)
-    assert (r.state, r.files) == ("剪好", 2) and highlights.finished(TWO, place.out) == NAMES
+    assert (r.state, r.files) == ("剪好", 2) and highlights.finished(TWO, place.out) == NAMES and "截图没做出来" in r.note
     assert os.stat(second).st_mtime_ns == before
+
+
+def test_a_contact_sheet_whichever_way_it_can_be_decoded(match, tmp_path, monkeypatch):
+    """有的录像 CPU 解不出来，有的电脑没有显卡：一种办法不行就换下一种，都不行要说出来"""
+    jpg, nothing = str(tmp_path / "a.jpg"), ["-hwaccel", "nothing"]
+    monkeypatch.setattr(reader, "ways", lambda info, dense: [nothing])
+    assert not cutter.contact_sheet(match, [[0.0, 10.0]], [5.0], jpg)
+    monkeypatch.setattr(reader, "ways", lambda info, dense: [nothing, reader.CPU])
+    assert cutter.contact_sheet(match, [[0.0, 10.0]], [5.0], jpg) and os.path.getsize(jpg) > 3000
 
 
 def test_knows_its_own_clips(tmp_path):
