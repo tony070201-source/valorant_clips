@@ -90,6 +90,16 @@ def test_a_contact_sheet_whichever_way_it_can_be_decoded(match, tmp_path, monkey
     assert cutter.contact_sheet(match, [[0.0, 10.0]], [5.0], jpg) and os.path.getsize(jpg) > 3000
 
 
+def test_check_pictures_are_taken_right_after_each_kill(tmp_path, monkeypatch):
+    """第一张在开头，最后一张在结尾，中间每次击杀一张"""
+    asked = []
+    monkeypatch.setattr(reader, "ways", lambda info, dense: [reader.CPU])
+    monkeypatch.setattr(cutter, "run", lambda args: asked.extend(float(t) for o, t in zip(args, args[1:]) if o == "-ss") or (1, "", ""))
+    cutter.contact_sheet("x.mp4", [[10.0, 20.0], [30.0, 40.0]], [12.0, 25.0, 33.0], str(tmp_path / "a.jpg"))
+    begin, one, two, end = asked
+    assert begin < 1 and .2 < one - 2.0 < .5 and .2 < two - 13.0 < .5 and 19 < end < 20
+
+
 def test_knows_its_own_clips(tmp_path):
     def there(*names):
         for f in tmp_path.iterdir():

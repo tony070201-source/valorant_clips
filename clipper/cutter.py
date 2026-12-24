@@ -171,10 +171,11 @@ def cut(path, segs, dst, keys, dts, work, approve=lambda clip: None):
 
 
 def contact_sheet(clip, segs, kills, out_jpg):
-    """每次击杀截一张小图拼成一排，方便检查。返回做出来了没有"""
+    """每次击杀截一张小图拼成一排，方便检查。返回做出来了没有。
+    刚打死就截：右上角的提示已经出来了，再晚一点有时会被闪光弹挡住，什么都看不见"""
     pts, off = [.3], 0.0
     for a, b in segs:
-        pts += [off + (k - a) + .9 for k in kills if a <= k <= b]
+        pts += [off + (k - a) + .35 for k in kills if a <= k <= b]
         off += b - a
     pts = (pts + [max(off - .7, .1)])[:8]
     n = len(pts)
