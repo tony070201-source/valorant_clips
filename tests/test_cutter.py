@@ -90,6 +90,16 @@ def test_a_contact_sheet_whichever_way_it_can_be_decoded(match, tmp_path, monkey
     assert cutter.contact_sheet(match, [[0.0, 10.0]], [5.0], jpg) and os.path.getsize(jpg) > 3000
 
 
+def test_check_pictures_are_taken_right_after_each_kill(tmp_path, monkeypatch):
+    """第一张在开头，最后一张在结尾，中间每次击杀一张"""
+    asked = []
+    monkeypatch.setattr(reader, "ways", lambda info, dense: [reader.CPU])
+    monkeypatch.setattr(cutter, "run", lambda args: asked.extend(float(t) for o, t in zip(args, args[1:]) if o == "-ss") or (1, "", ""))
+    cutter.contact_sheet("x.mp4", [[10.0, 20.0], [30.0, 40.0]], [12.0, 25.0, 33.0], str(tmp_path / "a.jpg"))
+    begin, one, two, end = asked
+    assert begin < 1 and .2 < one - 2.0 < .5 and .2 < two - 13.0 < .5 and 19 < end < 20
+
+
 def test_knows_its_own_clips(tmp_path):
     def there(*names):
         for f in tmp_path.iterdir():
@@ -165,9 +175,9 @@ def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path):
 KEYS = np.arange(0, 80, .25)
 
 
-@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (12.5, 1), (13, 2), (22, 2)])
+@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (13, 1), (16.5, 1), (17, 2), (22, 2)])
 def test_cuts_out_the_middle_when_two_kills_are_far_apart(gap, pieces):
-    """两杀隔 10 秒以内一直连着；更久就只留前一杀后 5.5 秒、后一杀前 6 秒。能剪掉的不到 1 秒就不剪"""
+    """两杀隔 10 秒以内一直连着；更久就只留前一杀后 5.5 秒、后一杀前 6 秒。能剪掉的不超过 5 秒就不剪，跳一下像是卡了"""
     segs = cutter.segments([([20.0, 20.0 + gap], False)], KEYS, 80.0)
     assert segs == ([[14.0, 26.0 + gap]] if pieces == 1 else [[14.0, 25.5], [14.0 + gap, 26.0 + gap]])
 
@@ -201,12 +211,15 @@ def test_a_single_kill_is_cut_very_short():
 
 def test_scenes_that_touch_become_one_piece():
     assert cutter.segments([([20.0, 24.0, 28.0], False), ([36.0], True)], KEYS, 80.0) == [[14.0, 38.0]]
-    assert cutter.segments([([20.0], True), ([30.0], True)], KEYS, 80.0) == [[17.0, 22.0], [27.0, 32.0]]
+    assert cutter.segments([([20.0], True), ([31.0], True)], KEYS, 80.0) == [[17.0, 22.0], [28.0, 33.0]]
+    assert cutter.segments([([20.0], True), ([30.0], True)], KEYS, 80.0) == [[17.0, 32.0]]
 
 
 def test_the_seconds_can_be_changed():
     t = dict(cutter.TIMING, before=2.0, last=1.0)
     assert cutter.segments([([20.0], False)], KEYS, 80.0, timing=t) == [[18.0, 21.0]]
+    t = dict(cutter.TIMING, min_skip=0)
+    assert cutter.segments([([20.0, 32.0], False)], KEYS, 80.0, timing=t) == [[14.0, 25.5], [26.0, 38.0]]
 
 
 def test_the_end_of_a_won_round_is_kept():
