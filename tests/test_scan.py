@@ -3,13 +3,16 @@
 import json
 import os
 import shutil
+import subprocess
+import sys
+import threading
 import zipfile
 
 import numpy as np
 import pytest
 
 import fake
-from clipper import cutter, files, reader, scan
+from clipper import cutter, ffmpeg, files, reader, scan
 from clipper.enemy import Foe
 from clipper.killfeed import Kill
 from clipper.moves import Move
@@ -79,6 +82,34 @@ def test_says_so_when_the_small_pictures_cannot_be_stored(tap, place, monkeypatc
     with pytest.raises(RuntimeError, match="(?s)小图没存下来.*No such file"):
         scan.load(tap, place.store, place.work)
     assert os.listdir(place.store) == [] and os.listdir(place.work) == []
+
+
+@pytest.mark.parametrize("error, folder", [(KeyboardInterrupt, "没有这个文件夹"), (ZeroDivisionError, "没有这个文件夹"), (PermissionError, "")])
+def test_what_went_wrong_before_storing_is_not_covered_up(place, error, folder):
+    """读原片时出的错、按了 Ctrl+C，要原样传出去，不能说成没存下来，也不能当作没事"""
+    with pytest.raises(error):
+        with ffmpeg.encoder((64, 36), os.path.join(place.work, folder, "x.mp4"), 23):
+            raise error
+
+
+def test_a_long_log_does_not_block_storing(place, monkeypatch):
+    """它一直报错、我们一直给它图：谁也不能等着谁"""
+    real, said = subprocess.Popen, []
+    chatty = "import sys; sys.stderr.write('x' * 300000 + '满了'); sys.stderr.flush(); sys.stdin.buffer.read(); sys.exit(1)"
+    monkeypatch.setattr(ffmpeg.subprocess, "Popen", lambda args, **how: said.append(real([sys.executable, "-X", "utf8", "-c", chatty], **how)) or said[0])
+
+    def store():
+        try:
+            with ffmpeg.encoder((640, 360), os.path.join(place.work, "x.mp4"), 23) as add:
+                for _ in range(20):
+                    add(np.zeros((360, 640, 3), np.uint8))
+        except RuntimeError as e:
+            said.append(str(e))
+    t = threading.Thread(target=store, daemon=True)
+    t.start()
+    t.join(20)
+    said[0].kill()
+    assert not t.is_alive() and said[1].startswith("小图没存下来") and said[1].endswith("满了")
 
 
 def test_never_takes_half_of_the_small_pictures_for_all(tap, place, monkeypatch):

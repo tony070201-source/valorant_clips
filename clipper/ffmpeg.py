@@ -7,6 +7,7 @@ import queue
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -65,23 +66,30 @@ def run(args, binary=False, timeout=1800):
 @contextlib.contextmanager
 def encoder(size, dst, crf):
     """with encoder(...) as add：add(rgb24 的图) 一张一张存成一个小视频。画面只在本机用来重做识别。
-    没存完整（比如磁盘满了）就报错：少了画面，会被当成那里没有击杀。"""
-    p = subprocess.Popen(
-        [exe(), "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-         "-s", "%dx%d" % size, "-r", "4", "-i", "-", "-c:v", "libx264", "-preset", "veryfast",
-         "-pix_fmt", "yuv444p", "-crf", str(crf), "-f", "mp4", dst],
-        stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=FLAGS)
-    try:
-        yield lambda img: p.stdin.write(img.tobytes())
-    finally:
+    没存完整（比如磁盘满了）就报错：少了画面，会被当成那里没有击杀。别的错原样传出去。"""
+    with tempfile.TemporaryFile() as log:   # 日志不走管道：存的时候没人读，满了以后两边会互相等着
+        p = subprocess.Popen(
+            [exe(), "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+             "-s", "%dx%d" % size, "-r", "4", "-i", "-", "-c:v", "libx264", "-preset", "veryfast",
+             "-pix_fmt", "yuv444p", "-crf", str(crf), "-f", "mp4", dst],
+            stdin=subprocess.PIPE, stderr=log, creationflags=FLAGS)
+        stuck = None
         try:
-            p.stdin.close()
-        except OSError:                     # 它自己已经停了，原因在日志里
-            pass
-        with p.stderr:
-            log = p.stderr.read().decode("utf-8", "replace").strip()
-        if p.wait():
-            raise RuntimeError("小图没存下来：" + log[-300:])
+            yield lambda img: p.stdin.write(img.tobytes())
+        except OSError as e:                # 写不进去：多半是它自己先停了，原因在日志里
+            stuck = e
+        finally:
+            try:
+                p.stdin.close()
+            except OSError:
+                pass
+            p.wait()
+        if p.returncode:
+            log.seek(0)
+            why = log.read().decode("utf-8", "replace").strip()[-300:]
+            raise RuntimeError("小图没存下来：" + (why or "返回码 %d" % p.returncode))
+        if stuck:
+            raise stuck
 
 
 def pictures(path, size):
