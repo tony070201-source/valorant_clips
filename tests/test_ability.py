@@ -69,8 +69,9 @@ def test_a_recording_with_an_ability_and_a_death(tmp_path, place):
     assert abs(a - 3) < .6 and abs(b - 24.5) < .6              # 从拿出来前 1 秒，到死后 3.5 秒
     (a, b), = highlights.plan(dict(r, held=[]), True, place.conf)[1]
     assert abs(a - 6) < .6 and abs(b - 24.5) < .6              # 没拿大招的：从第一杀前 6 秒，也是到死后 3.5 秒
-    (a, b), = highlights.plan(dict(r, changes=[23.5], won=[23.5]), True, place.conf)[1]
-    assert abs(b - 27) < .1                                   # 死了以后队友赢下来了：留到赢
-    late = dict(r, changes=[33.0], won=[33.0], kills=[dict(k, alive=[1, 2]) for k in r["kills"]])
-    (a, b), = highlights.plan(late, True, place.conf)[1]
-    assert abs(b - 27) < .1                                   # 残局可以多等一会儿，这里等到录像结束
+    clutch = dict(r, held=[], deaths=[], changes=[36.0], kills=[dict(k, alive=[1, 2]) for k in r["kills"]])
+    ends = [highlights.plan(x, True, place.conf)[1][-1][1] for x in (
+        dict(r, changes=[23.5], won=[23.5]),                  # 死了以后队友赢下来了：不等
+        dict(r, held=[], deaths=[18.0], changes=[20.5], won=[20.5]), dict(r, held=[], deaths=[18.0], changes=[20.5]),
+        clutch, dict(clutch, changes=[38.0]))]                # 残局多等一会儿，这里等到录像结束；再久就不等了
+    assert np.abs(np.array(ends) - (24.5, 24.0, 21.5, 27.0, 23.0)).max() < .6        # 刚杀完就赢了的才留到赢

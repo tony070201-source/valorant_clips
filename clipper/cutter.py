@@ -15,7 +15,8 @@ TIMING = {
     "last": 6.0,           # 最后一杀后面（ACE / CLUTCH 字样）
     "join": 10.0,          # 两次击杀隔不到这么多秒，中间一直连着；隔得更久就把中间剪掉
     "clutch_join": 20.0,   # 残局（自己这边只剩自己）有东西看，隔到这么多秒也连着
-    "died": 3.5,           # 杀完以后自己死了，这一回合又没赢：死后再留几秒就停
+    "died": 3.5,           # 杀完以后自己死了：死后再留几秒就停，后面是队友的视角
+    "won": 4.0,            # 杀完几秒以内就赢了的，自己死了也留到赢
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 2.0,    # 击杀后
 }
@@ -31,13 +32,15 @@ def broken_between(end, start, damaged):
 
 
 def ending(last, t, changes, deaths, won):
-    """最后一杀以后留到第几秒，至少 t["last"] 秒。15 秒以内分出输赢的，画面也留住；
-    要是自己先死了，赢下来的还是留到赢，没赢的（或者没录到）留到死后几秒"""
+    """最后一杀以后留到第几秒。平时至少 t["last"] 秒，15 秒以内分出输赢的，画面也留住。
+    自己先死了的，留到死后几秒就停：后面是队友的视角，赢没赢都不等，除非刚杀完几秒就赢了"""
     over = [c for c in changes if last - 3 < c <= last + 15]
     stop = max([last + t["last"]] + [c + 3.5 for c in over])
-    died = [d for d in deaths if d > last - .5 and not any(c < d or c in won for c in over)]
+    if any(c in won and c <= last + t["won"] for c in over):
+        return stop
+    died = [d for d in deaths if d > last - .5 and not any(c < d - .5 for c in over)]      # 他一死就输了的，看着可能是比分先变
     if died and died[0] <= last + t["join"]:               # 死得不太晚的，把怎么死的也放完
-        return max(last + t["last"], died[0] + t["died"])
+        return died[0] + t["died"]
     return min([stop] + [d + t["died"] for d in died])
 
 
@@ -68,7 +71,7 @@ def around(kills, t, short, changes, damaged, deaths=(), won=(), whole=()):
             elif x >= k:
                 b = min(b, x)
         if segs and k - kills[i - 1] <= t["join"] and not broken_between(segs[-1][1], a, damaged):
-            segs[-1][1] = max(b, segs[-1][1])
+            segs[-1][1] = b                                # 到哪儿停看后面这一杀：刚打完就死了的，比前一杀该留的还早
         else:
             segs.append([a, b])
     return segs + unbroken(whole, damaged)

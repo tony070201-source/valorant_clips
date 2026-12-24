@@ -142,7 +142,8 @@ def test_the_end_of_a_won_round_is_kept():
 
 @pytest.mark.parametrize("died, over, stop", [
     (28.0, None, 31.5), (28.0, 33.0, 31.5),                   # 过一会儿才死的，留到死后 3.5 秒，不等输掉这一回合
-    (21.0, None, 26.0), (21.0, 30.0, 26.0),                   # 马上就死了：和平时一样，最后一杀以后至少 6 秒
+    (21.0, None, 24.5), (21.0, 30.0, 24.5),                   # 马上就死了的也一样
+    (22.0, 21.75, 25.5),                                      # 他是最后一个，一死就输了：看着可能是比分先变
     (32.0, None, 26.0), (32.0, 34.0, 35.5),                   # 十秒以后才死的，和平时一样，但也不超过死后 3.5 秒
     (32.0, 30.0, 33.5), (26.0, 24.0, 27.5), (19.0, None, 26.0),      # 分出输赢以后才死、打死他之前就死了：不管
 ])
@@ -151,10 +152,19 @@ def test_stops_soon_after_his_own_death(died, over, stop):
     assert cutter.segments([([20.0], False)], KEYS, 80.0, changes, deaths=[died]) == [[14.0, stop]]
 
 
-@pytest.mark.parametrize("died, over, stop", [(21.0, 33.0, 36.5), (28.0, 33.0, 36.5), (32.0, 34.0, 37.5), (28.0, 35.5, 31.5)])
-def test_a_round_won_after_his_death_is_kept_to_the_end(died, over, stop):
-    """自己死了，队友赢下来了：还是留到赢；最后一杀以后 15 秒还没分出输赢的，不等"""
+@pytest.mark.parametrize("died, over, stop", [
+    (21.0, 24.25, 24.5), (21.0, 33.0, 24.5), (28.0, 29.0, 31.5), (28.0, 33.0, 31.5), (32.0, 34.0, 35.5),
+    (21.0, 24.0, 27.5), (20.5, 21.0, 26.0),                   # 最后一杀以后 4 秒以内就赢了的
+])
+def test_a_round_won_after_his_death_is_not_waited_for(died, over, stop):
+    """自己死了以后是队友的视角，后来赢没赢都一样，留到死后 3.5 秒；刚杀完几秒就赢了的，才留到赢"""
     assert cutter.segments([([20.0], False)], KEYS, 80.0, [over], deaths=[died], won=[over]) == [[14.0, stop]]
+
+
+def test_two_quick_kills_and_dead_at_once():
+    """前一杀后面该留的 5.5 秒，不能把结尾拖到死后 3.5 秒以外"""
+    assert cutter.segments([([19.5, 20.0], False)], KEYS, 80.0, deaths=[20.5]) == [[13.5, 24.0]]
+    assert cutter.segments([([19.5, 20.0], False)], KEYS, 80.0) == [[13.5, 26.0]]
 
 
 def test_a_death_that_is_not_at_the_end():
