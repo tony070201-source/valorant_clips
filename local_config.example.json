@@ -15,7 +15,8 @@
     "died": 3.5,
     "won": 4.0,
     "short_before": 3,
-    "short_after": 2
+    "short_after": 3,
+    "talk": 2
   },
   "plain_3k": false,
   "flick_degrees": 20,

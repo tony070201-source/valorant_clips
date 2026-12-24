@@ -8,11 +8,11 @@ Finds your own kills in Valorant recordings and cuts them into highlight clips a
 
 ## How it works
 
-1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again.
+1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again. From the sound it keeps only when somebody [was talking](#a-single-kill) after a kill.
 2. Find your own kills: the rows with a yellow outline in the kill feed, top right. A row stays for 4.75 seconds, moves up and may be hidden for a moment; it still counts once.
 3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the [score](#reading-the-score) at the top decides.
 4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name), and every round that has some becomes a clip of its own.
-5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one, or until the round is won. Kills up to 10 seconds apart stay connected, so a fight feels continuous; if they are further apart, the [walking between them](#between-two-fights) is cut out. A clip of a single kill takes 5 seconds. Some things [stay in one piece](#what-stays-in-one-piece) for longer.
+5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one, or until the round is won. Kills up to 10 seconds apart stay connected, so a fight feels continuous; if they are further apart, the [walking between them](#between-two-fights) is cut out. A clip of [a single kill](#a-single-kill) takes 6 seconds. Some things [stay in one piece](#what-stays-in-one-piece) for longer.
 6. Join the pieces at keyframes, without re-encoding, then read the finished clip once more. It gets its name only if the picture is whole and no piece has lost its end.
 
 ## Highlights in recordings without a name
@@ -43,6 +43,10 @@ After a kill the clip stays until 2 seconds after the last shot, which is also w
 The bullets left are read in every small picture, about four times a second, and a smaller number than in the picture before means shots. For 1,497 of the 1,588 kills in my clips the shots are seen that way; the others were made with a knife or an ability, or the number was hidden. Around those the old 5.5 and 6 seconds are kept, because the program cannot tell when the fight began. To see whether anything is lost, I compared my health at the beginning and the end of the 279 stretches this leaves out: it fell in one of them.
 
 If no more than 6 seconds could go, nothing is cut: a jump that short looks like a fault in the recording. Two kills only a little further apart also stay connected if there were more shots between them. In longer gaps such shots are left out. In 55 of the 62 gaps that have some my health did not fall: most of them go into smoke.
+
+### A single kill
+
+A clip of a single kill shows 3 seconds before it and 3 after it. That is often in the middle of a teammate's reaction, so if somebody is talking at that moment the clip waits up to 2 seconds for the end of the sentence. Voices are told from shots and steps by their pitch: a voice repeats itself 80 to 400 times a second, noise does not. Some sounds of the game do so too, and then the clip is up to 2 seconds longer for nothing.
 
 ### What stays in one piece
 
@@ -142,7 +146,7 @@ Copy `local_config.example.json` to `local_config.json`. That file stays on your
 | `output` | Where clips go: a name inside the recordings folder, or a full path. If a cloud service syncs that folder, a full path elsewhere keeps the clips out of it |
 | `store` | Where recognition results are kept |
 | `skip_words` | Recordings with these words in their name are left alone, such as those of friends. A date and time leaves out a single recording |
-| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill |
+| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill, and `talk` is how long those may wait for the end of a sentence |
 | `plain_3k` | Whether three ordinary kills in a round are cut as well |
 | `flick_degrees`, `small_flick_degrees` | How far a flick must turn, and how far if one or two bullets were enough |
 | `one_tap` | Whether one taps are cut |
@@ -170,6 +174,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | `clipper/enemy.py` | Follow the enemy back from a sniper shot |
 | `clipper/alive.py` | Count who is still alive on each side |
 | `clipper/ability.py` | See when an ultimate is in the hand |
+| `clipper/voice.py` | Hear whether somebody is talking after a kill |
 | `clipper/pick.py` | Choose the highlights |
 | `clipper/scan.py` | Read a recording once and keep the result |
 | `clipper/twins.py` | Find recordings of the same moment |
@@ -185,7 +190,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做，出过错的也会再试。
 - 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
 - 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；没写几杀就剪最后有击杀的那一回合。
-- 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；残局都剪：一个人对着两个以上打死至少两个，或者一杀就赢下来；单独一杀的看甩枪、一枪爆头和难打的狙，只留 5 秒。
+- 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；残局都剪：一个人对着两个以上打死至少两个，或者一杀就赢下来；单独一杀的看甩枪、一枪爆头和难打的狙，只留 6 秒；停下来的时候队友正说到一半的，最多再等 2 秒让他说完。
 - 录像存的是最后几分钟，真正要的多半在最后一回合。后面的回合里有可剪的，前面回合里单独的几下（甩枪、一枪爆头、狙这些）就不剪了；要整个剪的三杀以上和残局，在哪个回合都留。不同的回合分开存，一个回合一个成品，不接在一起。
 - 同一段连着存了好几遍的，只剪最新的一份。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。

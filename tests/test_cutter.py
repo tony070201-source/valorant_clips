@@ -52,7 +52,7 @@ def test_every_round_gets_a_file_of_its_own(two_rounds, place):
     assert highlights.finished(TWO, place.out) == NAMES and highlights.do_one(two_rounds, False, place.job).state == "已有"
     long = [reader.probe(os.path.join(place.out, n))["dur"] for n in NAMES]
     assert r.gb == sum(os.path.getsize(os.path.join(place.out, n)) for n in NAMES) / 1e9
-    assert abs(long[0] - 18.5) < .6 and abs(long[1] - 5) < .6 and abs(sum(long) - r.seconds) < .3     # 0 到 18.5 秒、23 到 28 秒
+    assert abs(long[0] - 18.5) < .6 and abs(long[1] - 6) < .6 and abs(sum(long) - r.seconds) < .3     # 0 到 18.5 秒、23 到 29 秒
     assert sorted(os.listdir(place.check)) == [TWO + " (1 of 2).jpg", TWO + " (2 of 2).jpg"]
     assert highlights.recall(two_rounds, False, place.job)[:5] == r[:5]                               # 清单丢了，补上的一样
     conf = dict(place.conf, one_tap=False)
@@ -244,13 +244,25 @@ def test_the_end_does_not_reach_into_a_damaged_stretch():
 
 
 def test_a_single_kill_is_cut_very_short():
-    assert cutter.segments([([20.0], True)], KEYS, 80.0, changes=[21.0]) == [[17.0, 22.0]]
+    assert cutter.segments([([20.0], True)], KEYS, 80.0, changes=[21.0]) == [[17.0, 23.0]]
+
+
+@pytest.mark.parametrize("talk, died, stop", [
+    ([(21.0, 24.5)], [], 24.5), ([(21.0, 25.0)], [], 25.0), ([(18.0, 23.5), (24.0, 24.5)], [], 23.5),
+    ([(21.0, 25.25)], [], 23.0),                              # 说个不停的，等不到就不等
+    ([(21.0, 22.75)], [], 23.0), ([(23.5, 24.5)], [], 23.0), ([], [], 23.0),        # 停下来的时候没人在说话
+    ([(21.0, 25.0)], [20.25], 23.75), ([(21.0, 25.0)], [19.0], 25.0), ([(21.0, 25.0)], [22.0], 25.0),     # 死了的，最多到死后 3.5 秒
+])
+def test_nobody_is_cut_off_in_the_middle_of_a_sentence(talk, died, stop):
+    """只有一杀的停下来的时候，队友正说到一半：最多再等 2 秒，让他说完"""
+    assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=died, talk=talk) == [[17.0, stop]]
+    assert cutter.segments([([20.0], False)], KEYS, 80.0, talk=[(21.0, 27.0)]) == [[14.0, 26.0]]      # 别的本来就留得久
 
 
 def test_scenes_that_touch_become_one_piece():
-    assert cutter.segments([([20.0, 24.0, 28.0], False), ([36.0], True)], KEYS, 80.0) == [[14.0, 38.0]]
-    assert cutter.segments([([20.0], True), ([31.25], True)], KEYS, 80.0) == [[17.0, 22.0], [28.25, 33.25]]
-    assert cutter.segments([([20.0], True), ([31.0], True)], KEYS, 80.0) == [[17.0, 33.0]]
+    assert cutter.segments([([20.0, 24.0, 28.0], False), ([36.0], True)], KEYS, 80.0) == [[14.0, 39.0]]
+    assert cutter.segments([([20.0], True), ([32.25], True)], KEYS, 80.0) == [[17.0, 23.0], [29.25, 35.25]]
+    assert cutter.segments([([20.0], True), ([32.0], True)], KEYS, 80.0) == [[17.0, 35.0]]
 
 
 def test_the_seconds_can_be_changed():
@@ -294,7 +306,7 @@ def test_two_quick_kills_and_dead_at_once():
 def test_a_death_that_is_not_at_the_end():
     """死了以后被救活，又打死一个：前一杀后面还是留 5.5 秒。只剪几秒的，死没死都一样"""
     assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, deaths=[21.0]) == [[14.0, 25.5], [44.0, 56.0]]
-    assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=[20.5]) == [[17.0, 22.0]]
+    assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=[19.75]) == [[17.0, 23.0]]
 
 
 def test_some_stretches_are_never_cut():
@@ -328,7 +340,7 @@ def test_says_why_nothing_was_cut():
 
 def test_a_round_that_cannot_be_cut_is_no_clip(place):
     """改过名的，那几杀都在坏掉的那一段里：不留空的成品，说得出原因"""
-    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (20.0, 22.0)], changes=[], won=[], deaths=[], held=[], fired=[], keys=KEYS,
+    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (20.0, 22.0)], changes=[], won=[], deaths=[], held=[], fired=[], talk=[], keys=KEYS,
              dts=KEYS, damaged=[(15.0, 40.0)], holes=[], start=0.0, info=dict(end=80.0))
     clips, why, _, _ = highlights.plan(r, True, place.conf)
     assert clips == [] and "坏掉" in why

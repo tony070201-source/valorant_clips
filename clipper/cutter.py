@@ -20,7 +20,8 @@ TIMING = {
     "died": 3.5,           # 杀完以后自己死了：死后再留几秒就停，后面是队友的视角
     "won": 4.0,            # 杀完几秒以内就赢了的，自己死了也留到赢
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
-    "short_after": 2.0,    # 击杀后
+    "short_after": 3.0,    # 击杀后
+    "talk": 2.0,           # 只有一杀的，停下来的时候有人说到一半：最多再等几秒，让他说完
 }
 
 MORE = 2.0      # 拼接时每段多读几秒。ffmpeg 读 mp4 时，画面和声音前后最多差 1 秒
@@ -68,6 +69,13 @@ def ending(last, t, changes, deaths, won):
     return min([stop] + [d + t["died"] for d in died])
 
 
+def said(b, k, t, talk, deaths):
+    """只有一杀的本来停在 b，那时有人正说到一半：等他说完。等不到的（一直在说个不停）就不等；
+    自己死了的，和别的一样，最多到死后几秒。talk 是有人在说话的几段 [(从, 到)]"""
+    done = next((y for x, y in talk if x < b < y <= b + t["talk"]), b)
+    return min([done] + [d + t["died"] for d in deaths if d > k - .5])
+
+
 def unbroken(whole, damaged):
     """从头到尾都要留着的几段（比如一整个技能），头尾各多留一秒。
     坏画面还是要绕开，边上剩下的零头不到两秒就不要了"""
@@ -77,7 +85,7 @@ def unbroken(whole, damaged):
     return out
 
 
-def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), whole=()):
+def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), talk=(), whole=()):
     """一处高光（几次击杀的时间）要留下的几段 [[从, 到]]，还没对齐关键帧"""
     kills = [k for k in kills if not any(x < k < y for x, y in damaged)]     # 坏画面里的没法剪
     if not kills:
@@ -89,9 +97,9 @@ def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), whole
         a, b = k - before, k + after
         if i and k - kills[i - 1] > t["join"]:
             a = rest(kills[i - 1], k, fired, t)[1]
-        if k == last and not short:
-            b = ending(k, t, changes, deaths, won)
-        elif k != last and kills[i + 1] - k > t["join"]:
+        if k == last:
+            b = said(b, k, t, talk, deaths) if short else ending(k, t, changes, deaths, won)
+        elif kills[i + 1] - k > t["join"]:
             b = rest(k, kills[i + 1], fired, t)[0]
         for x, y in damaged:
             if y <= k:
@@ -105,15 +113,15 @@ def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), whole
     return segs + unbroken(whole, damaged)
 
 
-def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=(), won=(), fired=()):
+def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=(), won=(), fired=(), talk=()):
     """把要剪的几处变成要留下的几段 [[从, 到]]，头尾落在关键帧上。
     scenes: [(几次击杀的时间, 是不是短的, 从头到尾不能剪断的几段)]，最后一样可以不写；
     keys 是可以下刀的关键帧；changes 是每一回合结束的时刻，won 是其中自己赢的；
-    damaged 是画面坏掉的几段，绕开；deaths 是自己什么时候死的；fired 是自己在开枪的几段。"""
+    damaged 是画面坏掉的几段，绕开；deaths 是自己什么时候死的；fired 是自己在开枪的几段；talk 是有人在说话的几段。"""
     if not len(keys):
         return []
     rough = sorted(s for kills, short, *whole in scenes
-                   for s in around(kills, timing, short, changes, damaged, deaths, won, fired, *whole))
+                   for s in around(kills, timing, short, changes, damaged, deaths, won, fired, talk, *whole))
     segs = []
     for a, b in rough:                                      # 几处挨在一起、有重叠的并成一段
         if segs and a <= segs[-1][1]:

@@ -21,7 +21,7 @@ from collections import deque
 
 import numpy as np
 
-from . import ability, alive, enemy, files, moves, reader
+from . import ability, alive, enemy, files, moves, reader, voice
 from .ffmpeg import encoder, pictures, run
 from .killfeed import Kill, deaths, find_fall, find_rows, follow
 from .score import digits, round_ends
@@ -254,6 +254,7 @@ def load(path, store, work, keep=False):
             if keep or have:                                 # 本来就留着小图的，换成新的
                 save(packed, lambda dst: zip_up(tmp, dst))
             r = recognise(tmp)
+        r["talk"] = voice.talking(path, [k["t"] for k in r["kills"] if not k["early"]])
         save(saved, lambda dst: write_json(r, dst))
         return r, did
     finally:
