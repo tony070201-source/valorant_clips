@@ -15,13 +15,13 @@ TIMING = {
     "last": 6.0,           # 最后一杀后面（ACE / CLUTCH 字样）
     "join": 10.0,          # 两次击杀隔不到这么多秒，中间一直连着；隔得更久就把中间剪掉
     "clutch_join": 20.0,   # 残局（自己这边只剩自己）有东西看，隔到这么多秒也连着
+    "min_skip": 5.0,       # 要剪掉的中间不超过这么多秒就不剪：省不了多少时间，画面却会跳一下，看着像卡了
     "died": 3.5,           # 杀完以后自己死了：死后再留几秒就停，后面是队友的视角
     "won": 4.0,            # 杀完几秒以内就赢了的，自己死了也留到赢
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 2.0,    # 击杀后
 }
 
-SKIP = 1.0      # 要剪掉的不到这么多秒就不剪了，省不下时间，画面还会跳一下
 MORE = 2.0      # 拼接时每段多读几秒。ffmpeg 读 mp4 时，画面和声音前后最多差 1 秒
 APART = 20.0    # 拼接时先把两段隔开几秒，多读的才不会和下一段混在一起
 
@@ -103,7 +103,7 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()
         into = any(max(b, x) < min(nxt[0], y) for x, y in damaged) if len(nxt) else True
         if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面
             b = float(nxt[0])
-        if out and a <= out[-1][1] + SKIP and not broken_between(out[-1][1], a, damaged):
+        if out and a <= out[-1][1] + timing["min_skip"] and not broken_between(out[-1][1], a, damaged):
             out[-1][1] = max(b, out[-1][1])
         elif b - a > .8:
             out.append([a, b])
