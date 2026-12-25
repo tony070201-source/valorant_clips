@@ -429,7 +429,7 @@ def test_says_why_nothing_was_cut():
 def test_a_round_that_cannot_be_cut_is_no_clip(place):
     """改过名的，那几杀都在坏掉的那一段里：不留空的成品，说得出原因"""
     r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (20.0, 22.0)], changes=[], won=[], deaths=[], held=[], fired=[], talk=[],
-             loud=[], cast=[], keys=KEYS, dts=KEYS, damaged=[(15.0, 40.0)], holes=[], start=0.0, info=dict(end=80.0))
+             loud=[], cast=[], reloads=[], keys=KEYS, dts=KEYS, damaged=[(15.0, 40.0)], holes=[], start=0.0, info=dict(end=80.0))
     clips, why, _, _ = highlights.plan(r, True, place.conf)
     assert clips == [] and "坏掉" in why
     (c,), why, _, _ = highlights.plan(dict(r, damaged=[(15.0, 21.0)]), True, place.conf)

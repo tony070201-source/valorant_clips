@@ -44,7 +44,7 @@ The bullets left are read in every small picture, about four times a second. A s
 
 If no more than 6 seconds could go, nothing is cut: a jump that short looks like a fault in the recording. Two kills only a little further apart also stay connected if there were more shots between them. In longer gaps such shots are left out. In 46 of the 53 gaps that have some my health did not fall: most of them go into smoke.
 
-The cut itself waits for a calm moment, so that no voice and no ability breaks off in the middle. For this the clip may stay up to 3.5 seconds longer, and come back up to 3.5 seconds earlier. Of the keyframes in that time the program takes the pair with the least to be heard in the 0.3 seconds beside the cut, and outside of any ability; one more second of walking has to make it at least 3 dB quieter. If it is loud everywhere and not much would go, nothing is cut. Loudness is measured against the loud moments of the same recording. Abilities are seen in the four bars at the bottom of the screen: a part of one turns from green to grey when the ability is used. An ultimate that is held like a weapon, Jett's knives or Neon's, counts from when it is drawn until it is put away. Without this rule 144 of the 189 cuts in my clips broke off an ability or a sound louder than −15 dB. With it 42 of 192 do, nearly always because somebody goes on talking.
+The cut itself waits for a calm moment, so that no voice and no ability breaks off in the middle. For this the clip may stay up to 3.5 seconds longer, and come back up to 3.5 seconds earlier. Of the keyframes in that time the program takes the pair with the least to be heard in the 0.3 seconds beside the cut, and outside of any ability; one more second of walking has to make it at least 3 dB quieter. If it is loud everywhere and not much would go, nothing is cut. Loudness is measured against the loud moments of the same recording. Abilities are seen in two places. In the four bars at the bottom of the screen, a part of one turns from green to grey when the ability is used. And the list of weapons on the right appears for a few seconds whenever something else is taken in hand: if nothing in it is lit, the hands are busy with an ability, with planting or with defusing. An ultimate that is held like a weapon, Jett's knives or Neon's, counts from when it is drawn until it is put away. A reload counts as well, from 1.75 seconds before the number of bullets goes up. Without this rule 153 of the 192 cuts in my clips broke off an ability, a reload or a sound louder than −15 dB. With it 51 of 189 do.
 
 ### A single kill
 
@@ -172,10 +172,10 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | `clipper/shapes.txt` | Numbers, weapons and symbols of the game, as readable text |
 | `clipper/score.py` | Read the score: when a round ended, and who won it |
 | `clipper/rounds.py` | Split kills into rounds |
-| `clipper/moves.py` | Count the bullets, see when shots are fired, and measure how far the view turned |
+| `clipper/moves.py` | Count the bullets, see when shots are fired and when a gun is reloaded, and measure how far the view turned |
 | `clipper/enemy.py` | Follow the enemy back from a sniper shot |
 | `clipper/alive.py` | Count who is still alive on each side |
-| `clipper/ability.py` | See when an ultimate is in the hand, and when an ability is used |
+| `clipper/ability.py` | See when an ultimate is in the hand, and when the hands are busy with an ability or the spike |
 | `clipper/voice.py` | Measure how loud it is, and hear whether somebody is talking after a kill |
 | `clipper/pick.py` | Choose the highlights |
 | `clipper/scan.py` | Read a recording once and keep the result |
@@ -197,7 +197,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 同一段连着存了好几遍的，只剪最新的一份。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
 - 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着。
-- 中间剪掉的，剪的那一下会挑平静的时候：没在放技能，声音也停了。为了等到这样的时候，前后最多各多留 3.5 秒。
+- 中间剪掉的，剪的那一下会挑平静的时候：没在放技能、换弹、下包或者拆包，声音也停了。为了等到这样的时候，前后最多各多留 3.5 秒。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
 - 杀完以后自己死了：死后 3.5 秒就停，后面是队友的视角，赢没赢都不留。只有最后一杀以后 4 秒以内就赢了的，才留到赢。
 - 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。一个录像剪出两个的，名字里写着 `(1 of 2)` 和 `(2 of 2)`。已经有的成品不会被覆盖，想重剪就先删掉它。

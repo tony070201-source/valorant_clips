@@ -150,16 +150,33 @@ def same_gun(before, after):
     return max(min(like(a[:, :11], b[:, :11]), like(a[:, 10:], b[:, 10:])) for a in always(before) for b in always(after)) > .85
 
 
+def counted(times, numbers, spares):
+    """看得到子弹数的那几张图：[(时间, 几发, 备弹)]。前后都一样、只有这一张不同的，是看错了，不要"""
+    seen = [(float(t), n, s) for t, n, s in zip(times, numbers, spares) if n is not None]
+    return [x for i, x in enumerate(seen) if not (0 < i < len(seen) - 1 and seen[i - 1][1] == seen[i + 1][1] != x[1])]
+
+
+def changed(seen, i):
+    """第 i 张是不是换了枪、换了弹：前后各看四张"""
+    return not same_gun([s for _, _, s in seen[max(i - 4, 0):i][::-1]], [s for _, _, s in seen[i:i + 4]])
+
+
+def reloads(times, numbers, spares):
+    """换弹的几段 [[从, 到]]：子弹多了，备弹数也变了。弹匣装上去的那一刻数字才变，那以前手上已经忙了一两秒，
+    以后还有一小会儿。换了一把子弹更多的枪，也会当成换弹；把枪掏出来也要这么久，一样不该剪在里面"""
+    seen = counted(times, numbers, spares)
+    return [[round(b[0] - 1.75, 2), round(b[0] + .5, 2)] for i, (a, b) in enumerate(zip(seen, seen[1:]), 1)
+            if b[1] > a[1] and b[0] - a[0] < 1.1 and changed(seen, i)]
+
+
 def firing(times, numbers, spares):
     """整段录像里自己什么时候在开枪：[[从, 到]]。一秒只有几张图，所以只看前后两张之间子弹数少了没有。
     备弹数也变了的，是换了一把枪。隔了很久才又看到子弹数的，是开完枪马上切了刀，算在刚看不到的那一秒里：
     把枪拿出来要将近一秒，那时候子弹数已经看得到了，不会一拿出来就少"""
-    seen = [(float(t), n, s) for t, n, s in zip(times, numbers, spares) if n is not None]
-    seen = [x for i, x in enumerate(seen)                    # 前后都一样、只有这一张不同的，是看错了
-            if not (0 < i < len(seen) - 1 and seen[i - 1][1] == seen[i + 1][1] != x[1])]
+    seen = counted(times, numbers, spares)
     out, n = [], None                                        # n 是上一张图里还有几发
     for i, (y, m, _) in enumerate(seen):
-        if i and m != n and same_gun([s for _, _, s in seen[max(i - 4, 0):i][::-1]], [s for _, _, s in seen[i:i + 4]]):
+        if i and m != n and not changed(seen, i):
             x = seen[i - 1][0]
             if m < 10 <= n:                                  # 十位被枪身上的花纹挡住了，只看见个位
                 m = n - (n - m) % 10

@@ -107,10 +107,10 @@ def test_several_guns_one_after_another():
     assert moves.same_gun([np.zeros((17, 22))] * 2, [np.zeros((17, 22))] * 2)
 
 
-def firing(*runs):
+def firing(*runs, what=moves.firing):
     """一秒四张图。runs: (枪里几发, 几张图, 备弹几发)，备弹不写就是 50"""
     left = [(n, m[0] if m else 50) for n, times, *m in runs for _ in range(times)]
-    return moves.firing(np.arange(len(left)) / 4, [n for n, _ in left], [spare(m) for _, m in left])
+    return what(np.arange(len(left)) / 4, [n for n, _ in left], [spare(m) for _, m in left])
 
 
 def test_when_he_was_shooting():
@@ -124,6 +124,17 @@ def test_when_he_was_shooting():
     assert firing((5, 4), (None, 20), (4, 1), (3, 9)) == [[.75, 1.75], [6.0, 6.25]]  # 开完枪就切了刀
     assert firing((45, 4), (None, 20), (12, 9)) == []                                # 刚看不到的那一秒里打不了这么多发
     assert moves.firing([], [], []) == firing((None, 40)) == []
+
+
+def test_when_he_reloads():
+    """子弹多了、备弹少了：从手伸过去，到枪又端好"""
+    def reloads(*runs):
+        return firing(*runs, what=moves.reloads)
+    assert reloads((5, 12, 50), (25, 9, 30)) == [[1.25, 3.5]]
+    assert reloads((3, 12, 10), (4, 4, 9), (5, 9, 8)) == [[1.25, 3.5], [2.25, 4.5]]              # 一发一发往里塞的
+    assert reloads((25, 12), (5, 6), (24, 9)) == reloads((25, 12), (7, 1), (25, 9)) == []        # 十位挡住了又露出来；看错了一张
+    assert reloads((25, 12), (20, 9)) == reloads((25, 12, 50), (12, 9, 36)) == []                # 开枪；换了一把子弹少的
+    assert reloads((5, 12, 50), (None, 6), (25, 9, 30)) == [] and moves.reloads([], [], []) == []        # 隔了很久，不知道是什么时候换的
 
 
 def test_the_first_digit_is_covered():

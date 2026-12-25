@@ -50,11 +50,12 @@ def test_the_walk_between_two_fights_is_left_out(tmp_path, place):
 
 
 def test_pictures_read_afterwards_are_put_in_order(tmp_path, place):
-    """中间卡过、后来才补读的画面存在最后面：开枪、放技能的时间不能乱"""
+    """中间卡过、后来才补读的画面存在最后面：开枪、放技能、下包、换弹的时间不能乱"""
     p = fake.recording(str(tmp_path / "Valorant 2026.01.09 jett 2k.mp4"), 20, [5.0, 16.0], gun="vandal",
-                       shots=[4.875, 9.0, 15.875], cast=[(2, 11.0)])
+                       shots=[4.875, 9.0, 15.875], cast=[(2, 11.0)], busy=[(6.0, 8.0)], filled=[13.5])
     r, _ = scan.load(p, place.store, place.work, keep=True)
-    assert len(r["cast"]) == 1 and [round(a) for a, _ in r["fired"]] == [5, 5, 9, 16, 16]
+    assert [round(a) for a, _ in r["fired"]] == [5, 5, 9, 16, 16]
+    assert np.allclose(r["cast"], [[5.75, 8.0], [10.25, 12.5]], atol=.3) and np.allclose(r["reloads"], [[11.75, 14.0]], atol=.3)
     folder = str(tmp_path / "small")
     with zipfile.ZipFile(os.path.join(place.store, scan.stem(p) + ".zip")) as z:
         z.extractall(folder)
@@ -67,7 +68,7 @@ def test_pictures_read_afterwards_are_put_in_order(tmp_path, place):
             add(seen[i])
     scan.write_json(dict(meta, times=[meta["times"][i] for i in order]), os.path.join(folder, "info.json"))
     again = scan.recognise(folder)
-    assert order != sorted(order) and again["fired"] == r["fired"] and again["cast"] == r["cast"]
+    assert order != sorted(order) and all(again[x] == r[x] for x in ("fired", "cast", "reloads"))
 
 
 def test_how_many_were_alive_before_each_kill(tmp_path, place):

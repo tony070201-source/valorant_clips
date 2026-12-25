@@ -101,6 +101,8 @@ def test_waits_until_it_is_calm(tmp_path, place):
     (clip,), _, _, _ = highlights.plan(dict(r, loud=[], cast=[]), True, place.conf)
     (_, stop), (go, _) = clip.segs
     assert abs(stop - 9.9) < .3 and abs(go - 35.9) < .3
+    (clip,), _, _, _ = highlights.plan(dict(r, loud=[], cast=[], reloads=[[9.0, 11.5]]), True, place.conf)
+    assert abs(clip.segs[0][1] - 11.6) < .3                                    # 正在换弹
     for name, end in ("knife", 12.0), ("overdrive", 12.0), ("tour de force", 9.9):      # 飞刀拿出来又收起来了，没打死人
         (clip,), _, _, _ = highlights.plan(dict(r, loud=[], cast=[], held=[[name, 9.5, 11.0]]), True, place.conf)
         assert abs(clip.segs[0][1] - end) < .3
