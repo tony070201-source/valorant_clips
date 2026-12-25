@@ -144,8 +144,10 @@ def same_gun(before, after):
     def like(a, b):
         a, b = a - a.mean(), b - b.mean()
         return (2 * (a * b).sum() + 4) / ((a * a).sum() + (b * b).sum() + 4)
-    return max(min(like(a[:, :11], b[:, :11]), like(a[:, 10:], b[:, 10:]))
-               for a in np.minimum.accumulate(before) for b in np.minimum.accumulate(after)) > .85
+
+    def always(near):                                        # 几把枪换来换去的，会把数字全抹掉，那样的不能比
+        return [a for i, a in enumerate(np.minimum.accumulate(near)) if not i or a.sum() > 12]
+    return max(min(like(a[:, :11], b[:, :11]), like(a[:, 10:], b[:, 10:])) for a in always(before) for b in always(after)) > .85
 
 
 def firing(times, numbers, spares):

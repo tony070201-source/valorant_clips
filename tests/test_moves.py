@@ -99,6 +99,14 @@ def test_something_bright_behind_the_spare_bullets():
     assert moves.firing(np.arange(8) / 4, [25] * 4 + [23] * 4, [spare(50, x) for x in light]) == [[.75, 1.0]]
 
 
+def test_several_guns_one_after_another():
+    """换来换去的几把枪，数字叠在一起什么都不剩：两边都不剩，不等于是同一把。本来就没有备弹的才是"""
+    assert not moves.same_gun([spare(4), spare(7), spare(1)], [spare(6), spare(1), spare(7)])
+    assert not moves.same_gun([spare(1), spare(40)], [spare(4), spare(12)])
+    assert moves.same_gun([spare(4), spare(7)], [spare(4), spare(1)])
+    assert moves.same_gun([np.zeros((17, 22))] * 2, [np.zeros((17, 22))] * 2)
+
+
 def firing(*runs):
     """一秒四张图。runs: (枪里几发, 几张图, 备弹几发)，备弹不写就是 50"""
     left = [(n, m[0] if m else 50) for n, times, *m in runs for _ in range(times)]
