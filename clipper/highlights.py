@@ -24,16 +24,17 @@ Clip = namedtuple("Clip", "found segs")
 def lost(clip, path, segs):
     """成品里断开超过 0.1 秒、原片那里却有东西的地方：[(画面还是声音, 成品第几秒, 断开几秒)]。
     原片自己就卡了一下的不算。"""
-    out, total = [], sum(b - a for a, b in segs)
+    out, first = [], reader.begins(clip)
+    end = first + sum(b - a for a, b in segs)
     for which, name in (("v:0", "画面"), ("a:0", "声音")):
         t = sorted(p for _, _, p, _ in reader.packets(clip, [], which=which))
-        gaps = [(x, y) for x, y in zip([0.0] + t, t + [total]) if y - x > .1]
-        off, there = 0.0, []                                 # there: 原片里有的，换算成在成品里的时间
+        gaps = [(x, y) for x, y in zip([first] + t, t + [end]) if y - x > .1]
+        off, there = first, []                               # there: 原片里有的，换算成在成品里的时间
         for a, b in segs if gaps else ():
             there += [off + p - a for _, _, p, _ in reader.packets(
                 path, ["-ss", "%.3f" % max(a - 1, 0), "-t", "%.3f" % (b - a + 2)], which=which) if a <= p < b]
             off += b - a
-        out += [(name, x, y - x) for x, y in gaps if any(x + .03 < p < y - .03 for p in there)]
+        out += [(name, x - first, y - x) for x, y in gaps if any(x + .03 < p < y - .03 for p in there)]
     return out
 
 

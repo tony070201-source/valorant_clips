@@ -161,14 +161,18 @@ def test_notices_when_a_piece_lost_its_end(scattered, place, monkeypatch):
         highlights.check(dst, scattered, r["info"], segs)
 
 
-def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path):
-    """原片里本来就缺了几张画面，不是剪坏的"""
+@pytest.mark.parametrize("way, first", [
+    (["-c", "copy", "-bsf:v", "noise=amount=0:drop='between(pts*tb,6.3,6.7)'"], 0),
+    (["-vf", "select='not(between(t,6.3,6.7))'", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "ultrafast", "-bf", "2", "-g", "4", "-c:a", "copy"], .1),
+])
+def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path, way, first):
+    """原片里本来就缺了几张画面，不是剪坏的。有 B 帧的，剪出来的画面不是从 0 秒开始，也不会算错"""
     p = str(tmp_path / "Valorant 2026.01.05 jett 3k.mp4")
-    fake._ff(["-i", match, "-c", "copy", "-bsf:v", "noise=amount=0:drop='between(pts*tb,6.3,6.7)'", p])
+    fake._ff(["-i", match] + way + [p])
     r, _ = place.examine(p)
     dst = os.path.join(place.out, "x.mp4")
     cutter.cut(p, [[2.0, 9.0]], dst, r["keys"], r["dts"], place.work)
-    assert np.diff(times(dst, "v:0")).max() > .3
+    assert np.diff(times(dst, "v:0")).max() > .3 and first <= reader.begins(dst) < first + .1
     highlights.check(dst, p, r["info"], [[2.0, 9.0]])
 
 

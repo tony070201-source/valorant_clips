@@ -187,6 +187,7 @@ def only_inside(segs, ins, outs, starts):
     picture, sound, back = [], [], ["0"]
     for (a, b), x, y, s in zip(segs, ins, outs, starts):
         far, shown = APART / 2, s + a - x - .001              # shown: 这一段第一张画面排在第几秒
+        picture.append("between(dts*tb,%.6f,%.6f)" % (s - far + MORE, s - .002))             # 有的录像会从更早的关键帧读起
         picture.append("between(dts*tb,%.6f,%.6f)" % (s + y - x - .0015, s + y - x + far))
         sound.append("between((pts+d/2)*tb,%.6f,%.6f)" % (shown - far + MORE, shown))
         sound.append("between((pts+d/2)*tb,%.6f,%.6f)" % (shown + b - a, shown + b - a + far - MORE))
