@@ -4,7 +4,7 @@ import os
 import re
 from collections import namedtuple
 
-from . import cutter, pick, reader, scan, twins
+from . import ability, cutter, pick, reader, scan, twins
 from .rounds import count, hint
 
 # 一个录像的处理结果，对应 report.csv 里的一行。files 是剪出了几个
@@ -62,7 +62,8 @@ def plan(r, named, conf):
     found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf, r["won"], damaged)
     clips = [Clip(one, cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
         s, r["held"], timing, r["changes"], r["deaths"])) for s in one],
-        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"], r["won"] or (), r["fired"], r["talk"])) for one in found]
+        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"], r["won"] or (), r["fired"], r["talk"],
+        r["loud"], ability.busy(r["cast"], r["held"]))) for one in found]
     clips = [c for c in clips if c.segs]
     return clips, "" if clips else why_not(r, found), keys, dts
 

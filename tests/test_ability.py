@@ -34,6 +34,78 @@ def test_stretches_bridge_what_was_covered():
     assert ability.stretches(t, held) == [["knife", 3.0, 5.0], ["knife", 9.0, 12.0]]
 
 
+def screen(left, back=(90, 85, 80)):
+    """整屏小图，最下面一排是四个技能，left 是各剩几成"""
+    a = np.full((180, 320, 3), back, float)
+    bar = fake.abilities(left)
+    a[162:] += (bar[..., :3] - a[162:]) * bar[..., 3:] / 255
+    return np.clip(a + np.random.default_rng(5).normal(0, 6, a.shape), 0, 255).astype(np.uint8)
+
+
+def test_how_much_is_left_of_every_ability():
+    assert np.allclose(ability.charges(screen((1, .5, 0, 1))), (1, .5, 0, 1), atol=.12)
+    assert ability.charges(screen((1, 1, 1, 1), back=(60, 180, 120))) == [None] * 4                # 站在绿的东西前面，看不出来
+    assert np.allclose(ability.charges(screen((0, 0, 0, 0), back=(230, 235, 240))), 0, atol=.12)   # 灰白的、蓝的不算绿
+    assert np.allclose(ability.charges(screen((0, 1, 0, 1), back=(50, 130, 230))), (0, 1, 0, 1), atol=.12)
+
+
+def casting(*used, left=(), covered=(), unknown=(), seconds=30, after=0.0, have=(1, 1, 1, 1), half=()):
+    """一秒四张图，四个技能都是满的。used: [(第几个, 什么时候放出去)]，放完还剩 after，刚放的那几张图里是 half；
+    left: 没拿着枪的几段；covered: 打开计分板、几条都不见了的几段；unknown: 看不出来的几段"""
+    t = np.arange(seconds * 4) / 4
+    within = lambda x, spans: any(a <= x < b for a, b in spans)
+    bars = [[None] * 4 if within(x, unknown) else [0.0] * 4 if within(x, covered) else [float(h) for h in have] for x in t]
+    for n, u in used:
+        for i in np.where(t >= u)[0]:
+            if bars[i][n]:
+                bars[i][n] = float(([*half] + [after] * len(t))[int((t[i] - u) * 4)])
+    return ability.casting(t, bars, [None if within(x, left) else 25 for x in t])
+
+
+def test_when_he_is_using_an_ability():
+    """从手抬起来，到放完、手收回去"""
+    assert casting() == []
+    assert casting((1, 10.0)) == [[9.25, 11.5]] and casting((1, 10.0), (3, 20.0)) == [[9.25, 11.5], [19.25, 21.5]]
+    assert casting((1, 10.0), after=.67) == [[9.25, 11.5]]                   # 有三格的，用掉一格
+    assert casting((1, 10.0), after=.9) == []
+    assert casting((0, 10.0), left=[(8.0, 11.0)]) == [[7.75, 11.5]]          # 先拿在手上瞄准，枪早就收起来了
+    assert casting((0, 10.0), left=[(1.0, 11.0)]) == [[4.0, 11.5]]           # 之前一直拿着刀的，最多往前 6 秒
+    assert casting((0, 10.0), left=[(8.0, 9.5)]) == [[9.25, 11.5]]           # 那时已经又拿着枪了
+
+
+def test_the_bar_goes_down_in_two_steps():
+    """正在变灰的那一两张图里只灰了一半、看着忽高忽低，或者很快用掉了两格：只算一次"""
+    for x in (.15, .25, .3, .5, .8, .9):
+        assert casting((1, 10.0), half=(x,)) == [[9.25, 11.75]]
+    assert casting((1, 10.0), half=(.5, .5)) == casting((1, 10.0), half=(.8, .2)) == [[9.25, 12.0]]
+    assert casting((1, 10.0), half=(.5, .5, .5)) == [[9.25, 11.5], [10.0, 12.25]]                 # 隔得久的算两次
+    assert casting((1, 10.0), half=(0, .5)) == casting((1, 10.0), half=(.1, .3)) == [[9.25, 12.0]]
+    assert casting((1, 10.0), half=(.1, .5, .3)) == []                                           # 一直这样的看不准
+
+
+def test_the_scoreboard_is_not_an_ability():
+    """几条一起不见，或者只不见了一会儿的，不是放出去了"""
+    assert casting(covered=[(10.0, 14.0)]) == casting(covered=[(10.0, 10.5)]) == []
+    assert casting((2, 10.0), covered=[(20.0, 24.0)]) == [[9.25, 11.5]]
+    for n in (1.0, 1.5, 2.0, 3.0):
+        assert casting(covered=[(10.0, 10 + n)], have=(1, 0, 0, 0)) == []    # 只剩一个技能的，过一会儿又绿了
+    assert casting((0, 10.0), covered=[(16.0, 18.0)], have=(1, 0, 0, 0)) == [[9.25, 11.5]]
+    assert casting((1, 10.0), (2, 10.25)) == []                              # 计分板慢慢盖上来，几条差了一张图
+    t, bars = np.arange(40) / 4, [[1.0] * 4 for _ in range(40)]
+    for i in (20, 21, 22):
+        bars[i][1] = 0.0                                                     # 只有一条灰了一下，又绿了
+    assert ability.casting(t, bars, [25] * 40) == []
+    for i in range(40):
+        bars[i][1] = (1.0, .55)[i % 2] if i < 20 else .1                     # 后面的景物忽绿忽灰，看不准
+    assert ability.casting(t, bars, [25] * 40) == []
+
+
+def test_an_ability_that_was_hard_to_see():
+    assert casting((1, 10.0), unknown=[(9.5, 10.25)]) == [[9.5, 11.75]]      # 有几张看不出来的，跳过去
+    assert casting((1, 10.0), unknown=[(8.5, 10.25)]) == []                  # 隔得太久，不知道是什么时候放的
+    assert casting((1, 29.75)) == casting((1, .25)) == []                    # 录像刚开始、快结束，看不准
+
+
 def feed(*rows):
     a = np.full((280, 720, 3), 100, np.uint8)
     for i, r in enumerate(rows):

@@ -123,10 +123,10 @@ def trusted(meta):
 
 def recognise(folder):
     """从扫描存下来的小图里，认出自己的每次击杀、是怎么打的、每一回合什么时候结束、谁赢的、自己什么时候死、
-    大招什么时候在手上、什么时候在开枪"""
+    大招什么时候在手上、什么时候在开枪、什么时候在放技能"""
     with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
         meta = json.load(f)
-    start, times, rows, falls, held, left, spare, score = trusted(meta), meta["times"], [], [], [], [], [], []
+    start, times, rows, falls, held, left, spare, bars, score = trusted(meta), meta["times"], [], [], [], [], [], [], []
     for img in pictures(os.path.join(folder, "sheet.mp4"), reader.SCAN[:2]):
         bad = reader.broken(reader.part(img, reader.SCAN, "full"))
         rows.append([] if bad else find_rows(reader.part(img, reader.SCAN, "feed")))
@@ -134,6 +134,7 @@ def recognise(folder):
         held.append("" if bad else ability.in_hand(reader.part(img, reader.SCAN, "ammo")))
         left.append(None if bad else moves.bullets(reader.part(img, reader.SCAN, "ammo")))
         spare.append(moves.spare(reader.part(img, reader.SCAN, "ammo")))
+        bars.append([None] * 4 if bad else ability.charges(reader.part(img, reader.SCAN, "full")))
         score.append(digits(reader.part(img, reader.SCAN, "score")))
     if len(rows) != len(times):
         raise RuntimeError("存下来的小图不完整：应该有 %d 张，读出来 %d 张" % (len(times), len(rows)))
@@ -150,7 +151,7 @@ def recognise(folder):
                 study(mine.pop(0), recent, meta["info"])
         for k in mine if recent else ():
             study(k, recent, meta["info"])
-    left, spare = ([x[i] for i in order] for x in (left, spare))
+    left, spare, bars = ([x[i] for i in order] for x in (left, spare, bars))
     fired = moves.firing(ts, left, spare)
     fired += [[k.move.first, k.move.shot] for k in kills if k.move and k.move.fired]        # 打死人的那几枪，每秒 60 张里看得最准
     return dict(recogniser=RECOGNISER, name=meta["name"], size=meta["size"], info=meta["info"],
@@ -160,6 +161,7 @@ def recognise(folder):
                 deaths=[round(t, 2) for t in deaths(ts, [falls[i] for i in order])],
                 held=ability.stretches(ts, [held[i] for i in order]),
                 fired=[[round(float(a), 2), round(float(b), 2)] for a, b in sorted(fired)],
+                cast=ability.casting(ts, bars, left),
                 kills=[pack(k) for k in kills])
 
 
@@ -259,6 +261,7 @@ def load(path, store, work, keep=False):
                 save(packed, lambda dst: zip_up(tmp, dst))
             r = recognise(tmp)
         r["talk"] = voice.talking(path, [k["t"] for k in r["kills"] if not k["early"]])
+        r["loud"] = voice.loudness(path)
         save(saved, lambda dst: write_json(r, dst))
         return r, did
     finally:

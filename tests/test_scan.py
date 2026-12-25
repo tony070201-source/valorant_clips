@@ -49,6 +49,27 @@ def test_the_walk_between_two_fights_is_left_out(tmp_path, place):
     assert a == 0 and 6.8 < b < 7.6 and 22.4 < c < 23.1 and 33 <= d < 33.4
 
 
+def test_pictures_read_afterwards_are_put_in_order(tmp_path, place):
+    """中间卡过、后来才补读的画面存在最后面：开枪、放技能的时间不能乱"""
+    p = fake.recording(str(tmp_path / "Valorant 2026.01.09 jett 2k.mp4"), 20, [5.0, 16.0], gun="vandal",
+                       shots=[4.875, 9.0, 15.875], cast=[(2, 11.0)])
+    r, _ = scan.load(p, place.store, place.work, keep=True)
+    assert len(r["cast"]) == 1 and [round(a) for a, _ in r["fired"]] == [5, 5, 9, 16, 16]
+    folder = str(tmp_path / "small")
+    with zipfile.ZipFile(os.path.join(place.store, scan.stem(p) + ".zip")) as z:
+        z.extractall(folder)
+    with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    seen = [x.copy() for x in ffmpeg.pictures(os.path.join(folder, "sheet.mp4"), reader.SCAN[:2])]
+    order = sorted(range(len(seen)), key=lambda i: 8 < meta["times"][i] < 13)
+    with ffmpeg.encoder(reader.SCAN[:2], os.path.join(folder, "sheet.mp4"), 0) as add:
+        for i in order:
+            add(seen[i])
+    scan.write_json(dict(meta, times=[meta["times"][i] for i in order]), os.path.join(folder, "info.json"))
+    again = scan.recognise(folder)
+    assert order != sorted(order) and again["fired"] == r["fired"] and again["cast"] == r["cast"]
+
+
 def test_how_many_were_alive_before_each_kill(tmp_path, place):
     """一个打三个：第 5 秒倒下一个，第 11 秒又倒下一个。看的是打死他之前，不是之后"""
     p = fake.recording(str(tmp_path / "Valorant 2026.01.05 - 10.00.00.01.mp4"), 16, [5.0, 11.0], gun="vandal",

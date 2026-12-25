@@ -17,12 +17,17 @@ TIMING = {
     "rest": 2.0,           # 中间剪掉的，前后没在打的不留：打完（那时击杀的图标刚好消失）和下次开打以前，各留几秒
     "clutch_join": 20.0,   # 残局（自己这边只剩自己）有东西看，隔到这么多秒也连着
     "min_skip": 6.0,       # 要剪掉的中间不超过这么多秒就不剪：省不了多少时间，画面却会跳一下，看着像卡了
+    "calm": 3.5,           # 剪掉中间的时候，前后各再多留最多几秒，等到平静了才剪：没在放技能，声音也停了
     "died": 3.5,           # 杀完以后自己死了：死后再留几秒就停，后面是队友的视角
     "won": 4.0,            # 杀完几秒以内就赢了的，自己死了也留到赢
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 3.0,    # 击杀后
     "talk": 2.0,           # 只有一杀的，停下来的时候有人说到一半：最多再等几秒，让他说完
 }
+
+# 找平静的时候：低到多少分贝算静下来了（见 voice.loudness）；多看一秒走路，要能再静几分贝才值得；
+# 正在放技能，和再响几分贝一样不好
+QUIET, WORTH, CASTING = -22, 3, 20
 
 MORE = 2.0      # 拼接时每段多读几秒。ffmpeg 读 mp4 时，画面和声音前后最多差 1 秒
 APART = 20.0    # 拼接时先把两段隔开几秒，多读的才不会和下一段混在一起
@@ -85,6 +90,24 @@ def unbroken(whole, damaged):
     return out
 
 
+def calm(stop, go, t, keys, loud, cast, kills, deaths):
+    """中间要剪掉从 stop 到 go。两头都挪到平静的时候：声音停了，也没在放技能，又挪得不远，最多多留 t["calm"] 秒。
+    只管听得到的那一边：停下来的看前面 0.3 秒，接上的看后面 0.3 秒。剪在哪里都不平静、中间又没多长的，就不剪了。
+    提前剪的最多早半秒，也不会早过到那次击杀的一半；自己死了的不多等。
+    loud 是每 0.1 秒有多响，cast 是在放技能的几段 [(从, 到)]。返回新的 (stop, go)，不剪的两个一样"""
+    def places(at, first, last, ending):
+        for k in (float(k) for k in keys if first <= k <= last):
+            i = int(np.ceil(k * 10)) if ending else int(k * 10)
+            heard = max(loud[max(i - 3, 0):i] if ending else loud[i:i + 3], default=QUIET)
+            yield max(heard - QUIET, 0) + WORTH * abs(k - at) + CASTING * any(x < k < y for x, y in cast), k
+    last, first = max((k for k in kills if k <= stop), default=stop), min((k for k in kills if k >= go), default=go)
+    late = min([stop + t["calm"]] + [max(d + t["died"], stop) for d in deaths if d > last - .5])
+    starts = list(places(go, go - t["calm"], min(go + .5, (go + first) / 2), False))
+    bad, x, y = min(((p + q, x, y) for p, x in places(stop, max(stop - .5, (stop + last) / 2), late, True)
+                     for q, y in starts if y - x > t["min_skip"]), default=(0, stop, go))
+    return (x, y) if bad < WORTH * (go - stop) else (go, go)
+
+
 def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), talk=(), whole=()):
     """一处高光（几次击杀的时间）要留下的几段 [[从, 到]]，还没对齐关键帧"""
     kills = [k for k in kills if not any(x < k < y for x, y in damaged)]     # 坏画面里的没法剪
@@ -113,11 +136,12 @@ def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), talk=
     return segs + unbroken(whole, damaged)
 
 
-def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=(), won=(), fired=(), talk=()):
+def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=(), won=(), fired=(), talk=(), loud=(), cast=()):
     """把要剪的几处变成要留下的几段 [[从, 到]]，头尾落在关键帧上。
     scenes: [(几次击杀的时间, 是不是短的, 从头到尾不能剪断的几段)]，最后一样可以不写；
     keys 是可以下刀的关键帧；changes 是每一回合结束的时刻，won 是其中自己赢的；
-    damaged 是画面坏掉的几段，绕开；deaths 是自己什么时候死的；fired 是自己在开枪的几段；talk 是有人在说话的几段。"""
+    damaged 是画面坏掉的几段，绕开；deaths 是自己什么时候死的；fired 是自己在开枪的几段；talk 是有人在说话的几段；
+    loud 是每 0.1 秒有多响，cast 是在放技能的几段。"""
     if not len(keys):
         return []
     rough = sorted(s for kills, short, *whole in scenes
@@ -128,6 +152,9 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()
             segs[-1][1] = max(b, segs[-1][1])
         else:
             segs.append([a, b])
+    for left, right in zip(segs, segs[1:]):                 # 中间剪掉的，两头挪到平静的时候。中间是坏画面的不动
+        if timing["calm"] and right[0] - left[1] > timing["min_skip"] and not broken_between(left[1], right[0], damaged):
+            left[1], right[0] = calm(left[1], right[0], timing, keys, loud, cast, [k for ks, *_ in scenes for k in ks], deaths)
     keys, out = np.asarray(keys), []
     for want, b in segs:
         want = max(want, keys[0])
