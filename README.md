@@ -8,7 +8,7 @@ Finds your own kills in Valorant recordings and cuts them into highlight clips a
 
 ## How it works
 
-1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again. From the sound it keeps how loud it is in every tenth of a second, and when somebody [was talking](#a-single-kill) after a kill.
+1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again. From the sound it keeps how loud it is in every tenth of a second, and when somebody [is talking](#hearing-speech).
 2. Find your own kills: the rows with a yellow outline in the kill feed, top right. A row stays for 4.75 seconds, moves up and may be hidden for a moment; it still counts once.
 3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the [score](#reading-the-score) at the top decides.
 4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name), and every round that has some becomes a clip of its own.
@@ -48,7 +48,13 @@ The cut itself waits for a calm moment, so that no voice and no ability breaks o
 
 ### A single kill
 
-A clip of a single kill shows 3 seconds before it and 3 after it. That is often in the middle of a teammate's reaction, so if somebody is talking at that moment the clip waits up to 2 seconds for the end of the sentence. Voices are told from shots and steps by their pitch: a voice repeats itself 80 to 400 times a second, noise does not. Some sounds of the game do so too, and then the clip is up to 2 seconds longer for nothing.
+A clip of a single kill shows 3 seconds before it and 3 after it. That is often in the middle of a teammate's reaction, so if somebody [is talking](#hearing-speech) at that moment the clip waits up to 2 seconds for the end of the sentence.
+
+### Hearing speech
+
+A voice is a stack of evenly spaced lines in the spectrum, 80 to 400 Hz apart, and the stack moves up and down while somebody talks. Shots and steps have no lines. A hum, a beep or the sound of an ability has lines too, but they stay where they are, so whatever has not moved for a second is taken out first. When shots cover the upper lines, those below 1,500 Hz are enough. Words less than half a second apart belong to one sentence.
+
+The agents and the announcer speak as well, and the program does not tell them from teammates. In my recordings somebody talks 26% of the time, and half of the sentences take about a second or less. I compared this with the spectrograms of 24 places drawn at random. The first version looked only for a pitch, and took hums and steps for talking in half of a recording.
 
 ### What stays in one piece
 
@@ -176,7 +182,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | `clipper/enemy.py` | Follow the enemy back from a sniper shot |
 | `clipper/alive.py` | Count who is still alive on each side |
 | `clipper/ability.py` | See when an ultimate is in the hand, and when the hands are busy with an ability or the spike |
-| `clipper/voice.py` | Measure how loud it is, and hear whether somebody is talking after a kill |
+| `clipper/voice.py` | Measure how loud it is, and hear when somebody is talking |
 | `clipper/pick.py` | Choose the highlights |
 | `clipper/scan.py` | Read a recording once and keep the result |
 | `clipper/twins.py` | Find recordings of the same moment |
