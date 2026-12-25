@@ -4,7 +4,7 @@ import os
 import re
 from collections import namedtuple
 
-from . import ability, cutter, pick, reader, scan, twins
+from . import ability, cutter, fade, pick, reader, scan, twins
 from .rounds import count, hint
 
 # 一个录像的处理结果，对应 report.csv 里的一行。files 是剪出了几个
@@ -52,6 +52,13 @@ def check(clip, path, info, segs):
     gone = lost(clip, path, segs)
     if gone:
         raise RuntimeError("成品检查没通过（%s在第 %.1f 秒少了 %.2f 秒）" % gone[0])
+
+
+def polish(clip, path, r, segs, down):
+    """拼好、还没正式放过去的成品：还是很响的接口，声音弱下去再起来，然后检查。返回有几处没能渐弱"""
+    hard = [at for at in cutter.noisy(segs, r["loud"]) if down and not fade.soften(clip, at, down)]
+    check(clip, path, r["info"], segs)
+    return len(hard)
 
 
 def plan(r, named, conf):
@@ -166,7 +173,7 @@ def do_one(path, named, job):
     clips, why, keys, dts = plan(r, named, job.conf)
     if why:
         return Result("没剪", note=why)
-    done, wrong, note = [], [], ""
+    done, wrong, note, hard, down = [], [], "", [], dict(cutter.TIMING, **job.conf["timing"])["fade"]
     for i, (found, segs) in enumerate(clips, 1):
         one = title(name, i, len(clips))
         dst = os.path.join(job.out, "%s - %s.mp4" % (one, "highlight" if named else pick.label(found)))
@@ -174,7 +181,7 @@ def do_one(path, named, job):
         if os.path.exists(dst):                                # 上次剪完这一个就关掉了
             continue
         try:                                                  # 一个没剪成，别的回合还是要剪
-            cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: check(clip, path, r["info"], segs))
+            cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: hard.append(polish(clip, path, r, segs, down)))
             kills = [k.time for s in found for k in s.kills]
             if not cutter.contact_sheet(dst, segs, kills, os.path.join(job.check, one + ".jpg")):
                 note = "；截图没做出来"
@@ -183,4 +190,4 @@ def do_one(path, named, job):
     if wrong:
         raise wrong[0]
     made = describe(done, named, r, clips)
-    return made._replace(note=made.note + note)
+    return made._replace(note=made.note + note + ("；接口的声音没能渐弱" if any(hard) else ""))

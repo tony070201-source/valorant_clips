@@ -18,6 +18,7 @@ TIMING = {
     "clutch_join": 20.0,   # 残局（自己这边只剩自己）有东西看，隔到这么多秒也连着
     "min_skip": 6.0,       # 要剪掉的中间不超过这么多秒就不剪：省不了多少时间，画面却会跳一下，看着像卡了
     "calm": 3.5,           # 剪掉中间的时候，前后各再多留最多几秒，等到平静了才剪：没在放技能，声音也停了，说话的说完了
+    "fade": 0.4,           # 等不到平静、接口还是很响的：声音用几秒弱下去，再快一点起来（见 fade.py）。0 就是不要
     "died": 3.5,           # 杀完以后自己死了：死后再留几秒就停，后面是队友的视角
     "won": 4.0,            # 杀完几秒以内就赢了的，自己死了也留到赢
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
@@ -28,6 +29,7 @@ TIMING = {
 # 找平静的时候：低到多少分贝算静下来了（见 voice.listen）；多看一秒走路，要能再静几分贝才值得；
 # 技能放到一半、话说到一半，和再响几分贝一样不好；弹换到一半也不好，可是没那么要紧
 QUIET, WORTH, HALFWAY, RELOADING = -22, 3, 30, 10
+LOUD = -15      # 接口有这么响，声音才要渐弱
 
 MORE = 2.0      # 拼接时每段多读几秒。ffmpeg 读 mp4 时，画面和声音前后最多差 1 秒
 APART = 20.0    # 拼接时先把两段隔开几秒，多读的才不会和下一段混在一起
@@ -94,6 +96,16 @@ def heard(loud, k, ending):
     """剪在第 k 秒，听得到的那一边有多响：停下来的看前面 0.3 秒，接上的看后面 0.3 秒"""
     i = int(np.ceil(k * 10)) if ending else int(k * 10)
     return max(loud[max(i - 3, 0):i] if ending else loud[i:i + 3], default=QUIET)
+
+
+def noisy(segs, loud):
+    """留下的几段里，哪些接口还是很响。返回的是在成品的第几秒"""
+    out, at = [], 0.0
+    for (a, b), (c, _) in zip(segs, segs[1:]):
+        at += b - a
+        if max(heard(loud, b, True), heard(loud, c, False)) > LOUD:
+            out.append(at)
+    return out
 
 
 def calm(stop, go, t, keys, loud, middle, kills, deaths):

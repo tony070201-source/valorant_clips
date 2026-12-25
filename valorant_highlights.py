@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Valorant 击杀高光自动剪辑（无损，不重新编码）
+Valorant 击杀高光自动剪辑（原画质，画面不重新编码）
 
     python valorant_highlights.py --help
 
