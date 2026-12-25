@@ -152,6 +152,11 @@ def reserve(n):
     return a
 
 
+def gun(n, m):
+    """拿着枪时子弹那一块：n 发在枪里，备弹 m 发"""
+    return np.maximum(ammo(n), reserve(m))
+
+
 def portrait(seed, mine):
     """顶上的一个头像和它下面的血条，44 x 58（1080p）。自己这边的血条是白的，对方的是半透明的灰色"""
     rng = np.random.default_rng(1000 + seed)

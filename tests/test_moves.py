@@ -75,18 +75,63 @@ def test_a_covered_digit_is_not_a_shot():
     assert moves.shots(T, seen((10, 10), (9, 9))) == [(T[9], T[10])]
 
 
+def spare(m, light=None, dim=1.0):
+    """备弹数是 m。light：后面有一条很亮的东西，斜着从第几列开始；dim：没那么亮"""
+    a = fake.gun(25, m) * dim
+    if light is not None:
+        for y in range(60):
+            a[y, max(light + y // 4, 0):max(light + y // 4 + 4, 0)] = 250
+    return moves.spare(np.clip(a + np.random.default_rng(m).normal(0, 8, a.shape), 0, 255).astype(np.uint8))
+
+
+@pytest.mark.parametrize("m, other", [(50, 60), (60, 50), (50, 5), (5, 50), (36, 30), (24, 21), (10, 6), (0, 8), (75, 25), (100, 10)])
+def test_another_gun_has_other_spare_bullets(m, other):
+    assert moves.same_gun([spare(m)], [spare(m)]) and not moves.same_gun([spare(m)], [spare(other)])
+    assert moves.same_gun([spare(m)], [spare(m, dim=.88)]) and not moves.same_gun([spare(m)], [spare(other, dim=.88)])
+
+
+def test_something_bright_behind_the_spare_bullets():
+    """亮的东西会动，数字不动：多看几张就分得出来"""
+    before, after = [spare(50, 118), spare(50, 108)], [spare(50, 104), spare(50, 126)]
+    assert not moves.same_gun(before[:1], after[:1]) and moves.same_gun(before, after)
+    assert not moves.same_gun(before, [spare(60, 104), spare(60, 126)])
+    light = (118, 108, 118, 118, 104, 126, 126, 126)
+    assert moves.firing(np.arange(8) / 4, [25] * 4 + [23] * 4, [spare(50, x) for x in light]) == [[.75, 1.0]]
+
+
+def firing(*runs):
+    """一秒四张图。runs: (枪里几发, 几张图, 备弹几发)，备弹不写就是 50"""
+    left = [(n, m[0] if m else 50) for n, times, *m in runs for _ in range(times)]
+    return moves.firing(np.arange(len(left)) / 4, [n for n, _ in left], [spare(m) for _, m in left])
+
+
 def test_when_he_was_shooting():
     """整段录像里的开枪：一秒四张图，子弹数少了就是在开枪"""
-    t = np.arange(40) / 4
-    assert moves.firing(t, seen((25, 4), (22, 1), (18, 1), (17, 30))) == [[.75, 1.5]]
-    assert moves.firing(t, seen((25, 4), (24, 4), (23, 30))) == [[.75, 1.0], [1.75, 2.0]]
-    assert moves.firing(t, seen((25, 4), (23, 1), (25, 30))) == []                           # 只有一张读错
-    assert moves.firing(t, seen((3, 4), (25, 30))) == [] and moves.firing(t, seen((25, 4), (12, 30))) == []        # 换弹、换枪
-    assert moves.firing(t, seen((25, 4), (5, 6), (4, 6), (24, 30))) == [[2.25, 2.5]]         # 十位被盖住，25 看成 5
-    assert moves.firing(t, seen((25, 4), (4, 6), (24, 30))) == [[.75, 1.0]]
-    assert moves.firing(t, seen((25, 4), (None, 1), (23, 30))) == [[.75, 1.25]]              # 有一张没看清
-    assert moves.firing(t, seen((5, 4), (None, 20), (4, 1), (3, 9))) == [[.75, 1.75], [6.0, 6.25]]       # 开完枪就切了刀
-    assert moves.firing(t, [None] * 40) == moves.firing([], []) == []
+    assert firing((25, 4), (22, 1), (18, 1), (17, 9)) == [[.75, 1.5]]
+    assert firing((25, 4), (24, 4), (23, 9)) == [[.75, 1.0], [1.75, 2.0]]
+    assert firing((25, 4), (23, 1), (25, 9)) == []                                   # 只有一张读错
+    assert firing((25, 4), (19, 9)) == [[.75, 1.0]]                                  # 最快的枪，两张图之间正好多打一两发
+    assert firing((3, 4), (25, 9)) == firing((25, 4), (18, 9)) == []                 # 换弹；少得太快，也是换了枪
+    assert firing((25, 4), (None, 1), (23, 9)) == [[.75, 1.25]]                      # 有一张没看清
+    assert firing((5, 4), (None, 20), (4, 1), (3, 9)) == [[.75, 1.75], [6.0, 6.25]]  # 开完枪就切了刀
+    assert firing((45, 4), (None, 20), (12, 9)) == []                                # 刚看不到的那一秒里打不了这么多发
+    assert moves.firing([], [], []) == firing((None, 40)) == []
+
+
+def test_the_first_digit_is_covered():
+    """十位被枪身上的花纹盖住，25 看成 5：盖着的时候、露出来的时候开的枪都要认得出"""
+    assert firing((25, 4), (5, 6), (4, 6), (24, 9)) == [[2.25, 2.5]]
+    assert firing((25, 4), (4, 6), (24, 9)) == [[.75, 1.0]]
+    assert firing((25, 4), (5, 4), (23, 4), (21, 9)) == [[1.75, 2.0], [2.75, 3.0]]
+    assert firing((21, 4), (9, 4), (18, 9)) == [[.75, 1.0], [1.75, 2.0]]
+
+
+@pytest.mark.parametrize("n, m, k, spare", [(30, 60, 25, 50), (12, 36, 9, 50), (25, 50, 2, 6), (30, 60, 5, 10), (9, 36, 5, 0)])
+def test_another_gun_is_not_a_shot(n, m, k, spare):
+    """换一把枪，子弹数也会变少，可是备弹数也变了。隔几秒才拿出来的也一样；换完再开的枪还是认得出"""
+    assert firing((n, 4, m), (k, 9, spare)) == firing((n, 4, m), (None, 9), (k, 9, spare)) == []
+    assert firing((n, 4, m), (k, 4, spare), (k - 1, 9, spare)) == [[1.75, 2.0]]
+    assert firing((n, 4, m), (k, 1, spare), (k - 1, 9, spare)) == [[1.0, 1.25]]              # 一拿出来就开的
 
 
 def frames(*shots):

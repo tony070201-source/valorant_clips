@@ -40,9 +40,9 @@ Looking at the pictures of each kill, all 24 one taps drawn at random and 34 of 
 
 After a kill the clip stays until 2 seconds after the last shot, which is also when the kill's own banner has gone, and it comes back 2 seconds before the first shot of the next fight. Shots less than 2 seconds apart belong to one fight, and a fight is shown to its end. Before this rule the clip always stayed for 5.5 seconds and came back 6 seconds before the next kill, and much of that was walking.
 
-The bullets left are read in every small picture, about four times a second, and a smaller number than in the picture before means shots. For 1,497 of the 1,588 kills in my clips the shots are seen that way; the others were made with a knife or an ability, or the number was hidden. Around those the old 5.5 and 6 seconds are kept, because the program cannot tell when the fight began. To see whether anything is lost, I compared my health at the beginning and the end of the 279 stretches this leaves out: it fell in one of them.
+The bullets left are read in every small picture, about four times a second. A smaller number than in the picture before means shots, unless the spare bullets beside it changed too: then it is another gun. The shots that killed are read from the 60 pictures a second around each kill. For 1,544 of the 1,588 kills in my clips the shots are known; the others were made with a knife or an ability, or the number was hidden. Around those the old 5.5 and 6 seconds are kept, because the program cannot tell when the fight began. To see whether anything is lost, I compared my health at the beginning and the end of the 269 stretches this leaves out: it fell in one of them.
 
-If no more than 6 seconds could go, nothing is cut: a jump that short looks like a fault in the recording. Two kills only a little further apart also stay connected if there were more shots between them. In longer gaps such shots are left out. In 55 of the 62 gaps that have some my health did not fall: most of them go into smoke.
+If no more than 6 seconds could go, nothing is cut: a jump that short looks like a fault in the recording. Two kills only a little further apart also stay connected if there were more shots between them. In longer gaps such shots are left out. In 46 of the 53 gaps that have some my health did not fall: most of them go into smoke.
 
 ### A single kill
 
@@ -170,7 +170,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | `clipper/shapes.txt` | Numbers, weapons and symbols of the game, as readable text |
 | `clipper/score.py` | Read the score: when a round ended, and who won it |
 | `clipper/rounds.py` | Split kills into rounds |
-| `clipper/moves.py` | Count the bullets and measure how far the view turned |
+| `clipper/moves.py` | Count the bullets, see when shots are fired, and measure how far the view turned |
 | `clipper/enemy.py` | Follow the enemy back from a sniper shot |
 | `clipper/alive.py` | Count who is still alive on each side |
 | `clipper/ability.py` | See when an ultimate is in the hand |

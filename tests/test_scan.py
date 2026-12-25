@@ -34,7 +34,8 @@ def test_how_each_kill_was_made(tap, place):
     assert [k.move.fired for k in kills] == [1, 3]
     assert np.allclose([k.move.shot for k in kills], [4.875, 10.875], atol=.07)
     assert max(k.move.degrees for k in kills) < 5
-    assert len(r["fired"]) == 2 and all(a < t < b + .3 and b - a < 1 for (a, b), t in zip(r["fired"], (4.875, 10.875)))
+    assert all(any(a - .07 < t < b + .07 for a, b in r["fired"]) for t in (4.875, 10.875))              # 打死人的那一枪在里面
+    assert all(b - a < 1 and min(abs(a - 4.875), abs(a - 10.7)) < .3 for a, b in r["fired"])            # 别的时候没有
     assert os.listdir(place.work) == []
 
 

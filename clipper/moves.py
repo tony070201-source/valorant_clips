@@ -133,19 +133,39 @@ def shots(times, numbers):
     return out
 
 
-def firing(times, numbers):
+def spare(ammo):
+    """子弹数右边小一圈的备弹数（同一张 160 x 60 的小图）。不用认是几，只要看得出变没变，所以只留白的"""
+    return np.clip((ammo[22:39, 114:136].min(-1).astype(np.float32) - 150) / 80, 0, 1)
+
+
+def same_gun(before, after):
+    """备弹数还是不是同一个：开枪不会变，换枪、换弹才会变。before、after 是前后几张图的 spare，离得近的在前面。
+    后面的景物太亮，看着也是白的，可是它会动，几张图里一直都白的才是数字。两位分开比，有一位不像就不是"""
+    def like(a, b):
+        a, b = a - a.mean(), b - b.mean()
+        return (2 * (a * b).sum() + 4) / ((a * a).sum() + (b * b).sum() + 4)
+    return max(min(like(a[:, :11], b[:, :11]), like(a[:, 10:], b[:, 10:]))
+               for a in np.minimum.accumulate(before) for b in np.minimum.accumulate(after)) > .85
+
+
+def firing(times, numbers, spares):
     """整段录像里自己什么时候在开枪：[[从, 到]]。一秒只有几张图，所以只看前后两张之间子弹数少了没有。
-    隔了很久才又看到子弹数的，是开完枪马上切了刀，算在刚看不到的那一秒里"""
-    seen = [(float(t), n) for t, n in zip(times, numbers) if n is not None]
+    备弹数也变了的，是换了一把枪。隔了很久才又看到子弹数的，是开完枪马上切了刀，算在刚看不到的那一秒里：
+    把枪拿出来要将近一秒，那时候子弹数已经看得到了，不会一拿出来就少"""
+    seen = [(float(t), n, s) for t, n, s in zip(times, numbers, spares) if n is not None]
     seen = [x for i, x in enumerate(seen)                    # 前后都一样、只有这一张不同的，是看错了
             if not (0 < i < len(seen) - 1 and seen[i - 1][1] == seen[i + 1][1] != x[1])]
-    out = []
-    for (x, n), (y, m) in zip(seen, seen[1:]):
-        k = (n - m) % 10 if m < 10 <= n else n - m           # 十位被枪身上的花纹挡住了，只看见个位
-        if 0 < k <= 17 * (y - x) + 2:                        # 少得比最快的枪还快：换了一把枪
-            if not out or out[-1][1] != x:
-                out.append([x, x])
-            out[-1][1] = min(y, x + 1)
+    out, n = [], None                                        # n 是上一张图里还有几发
+    for i, (y, m, _) in enumerate(seen):
+        if i and m != n and same_gun([s for _, _, s in seen[max(i - 4, 0):i][::-1]], [s for _, _, s in seen[i:i + 4]]):
+            x = seen[i - 1][0]
+            if m < 10 <= n:                                  # 十位被枪身上的花纹挡住了，只看见个位
+                m = n - (n - m) % 10
+            if 0 < n - m <= 17 * min(y - x, 1) + 2:          # 少得比最快的枪还快的，也是换了枪
+                if not out or out[-1][1] != x:
+                    out.append([x, x])
+                out[-1][1] = min(y, x + 1)
+        n = m
     return out
 
 

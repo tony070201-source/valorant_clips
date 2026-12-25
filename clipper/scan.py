@@ -27,7 +27,7 @@ from .killfeed import Kill, deaths, find_fall, find_rows, follow
 from .score import digits, round_ends
 
 VERSION = 3               # 存的东西变了就加一
-RECOGNISER = 6            # 识别办法变了就加一，旧结果会自动重做
+RECOGNISER = 7            # 识别办法变了就加一，旧结果会自动重做
 MAX_MINUTES = 90          # 比这更长的不剪，多半不是一场比赛
 BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
 
@@ -126,13 +126,14 @@ def recognise(folder):
     大招什么时候在手上、什么时候在开枪"""
     with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
         meta = json.load(f)
-    start, times, rows, falls, held, left, score = trusted(meta), meta["times"], [], [], [], [], []
+    start, times, rows, falls, held, left, spare, score = trusted(meta), meta["times"], [], [], [], [], [], []
     for img in pictures(os.path.join(folder, "sheet.mp4"), reader.SCAN[:2]):
         bad = reader.broken(reader.part(img, reader.SCAN, "full"))
         rows.append([] if bad else find_rows(reader.part(img, reader.SCAN, "feed")))
         falls.append(None if bad else find_fall(reader.part(img, reader.SCAN, "feed")))
         held.append("" if bad else ability.in_hand(reader.part(img, reader.SCAN, "ammo")))
         left.append(None if bad else moves.bullets(reader.part(img, reader.SCAN, "ammo")))
+        spare.append(moves.spare(reader.part(img, reader.SCAN, "ammo")))
         score.append(digits(reader.part(img, reader.SCAN, "score")))
     if len(rows) != len(times):
         raise RuntimeError("存下来的小图不完整：应该有 %d 张，读出来 %d 张" % (len(times), len(rows)))
@@ -149,13 +150,16 @@ def recognise(folder):
                 study(mine.pop(0), recent, meta["info"])
         for k in mine if recent else ():
             study(k, recent, meta["info"])
+    left, spare = ([x[i] for i in order] for x in (left, spare))
+    fired = moves.firing(ts, left, spare)
+    fired += [[k.move.first, k.move.shot] for k in kills if k.move and k.move.fired]        # 打死人的那几枪，每秒 60 张里看得最准
     return dict(recogniser=RECOGNISER, name=meta["name"], size=meta["size"], info=meta["info"],
                 start=round(start, 3), holes=meta["holes"], damaged=meta.get("damaged") or [],
                 keys=meta["keys"], dts=meta["dts"], changes=[round(c, 2) for c in changes],
                 won=None if won is None else [round(c, 2) for c in won],
                 deaths=[round(t, 2) for t in deaths(ts, [falls[i] for i in order])],
                 held=ability.stretches(ts, [held[i] for i in order]),
-                fired=[[round(a, 2), round(b, 2)] for a, b in moves.firing(ts, [left[i] for i in order])],
+                fired=[[round(float(a), 2), round(float(b), 2)] for a, b in sorted(fired)],
                 kills=[pack(k) for k in kills])
 
 
