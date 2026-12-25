@@ -152,6 +152,33 @@ def reserve(n):
     return a
 
 
+def gun(n, m):
+    """拿着枪时子弹那一块：n 发在枪里，备弹 m 发"""
+    return np.maximum(ammo(n), reserve(m))
+
+
+def abilities(left, size=1):
+    """屏幕最下面的四个技能：图标底下各有一条，left 是各剩几成，剩的是绿的，用掉的是灰的。
+    320 x 180 的整屏小图最下面 18 行，size 是放大几倍；带透明度，条子以外的地方是透明的"""
+    a = np.zeros((18, 320, 4))
+    for n, (x, y) in zip(left, ability.BARS):
+        a[2:8, x + 3:y - 3] = (235, 235, 235, 255)                 # 图标
+        a[11:14, x:y] = (90, 95, 100, 255)
+        a[11:14, x:x + int(round(n * (y - x))), :3] = TEAL
+    return np.kron(a, np.ones((size, size, 1)))
+
+
+def weapons(lit="", size=1):
+    """屏幕右边那一列武器：刀、手枪、长枪和最右边一条线。lit 是手上拿着哪样，那样是亮的，别的都暗；空的就是哪样都没拿。
+    整屏小图里的那一块（ability.LIST），size 是放大几倍；带透明度"""
+    a = np.zeros((62, 50, 4))
+    a[..., :3] = 255
+    for name, shape, (y, x) in [(n, s, getattr(ability, n.upper())) for n, s in SHAPES["list"]] + [
+            ("pistol", np.ones((4, 9)), (34, 31)), ("rifle", np.ones((3, 24)), (48, 16))]:
+        a[y:y + shape.shape[0], x:x + shape.shape[1], 3] = shape * (230 if name == lit else 60)
+    return np.kron(a, np.ones((size, size, 1)))
+
+
 def portrait(seed, mine):
     """顶上的一个头像和它下面的血条，44 x 58（1080p）。自己这边的血条是白的，对方的是半透明的灰色"""
     rng = np.random.default_rng(1000 + seed)
@@ -201,10 +228,12 @@ def speech(seconds, said, shots=()):
 
 
 def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16,
-              shots=(), alive=(), died=(), held=(), said=(), **how):
+              shots=(), alive=(), died=(), held=(), said=(), cast=(), busy=(), filled=(), **how):
     """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分, 右边比分)]，右边不写就是 1；
     shots: 什么时候开了一枪；alive: [(从几秒起, 自己这边几个活着, 对方几个)]；died: 自己什么时候死的；
-    held: [(哪个大招, 从, 到)] 拿在手上；said: [(从, 到)] 有人在说话；how: 用什么打的，见 feed_row"""
+    held: [(哪个大招, 从, 到)] 拿在手上；said: [(从, 到)] 有人在说话；cast: [(第几个技能, 什么时候放出去)]，有的话才画技能；
+    busy: [(从, 到)] 枪收起来了，手上在忙别的；filled: 什么时候换了弹，写了的话每一枪也画备弹；
+    how: 用什么打的，见 feed_row"""
     work = os.path.dirname(path)
     args, chain, last, n = [], [], "base", 0
     events = sorted([(t, 1) for t in kills] + [(t, 0) for t in others] + [(t, -1) for t in died])
@@ -230,10 +259,21 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
         put(digit(both[1] if len(both) > 1 else 1), 1080, 36, t, nxt[0])
     for (t, mine, theirs), nxt in zip(alive, list(alive[1:]) + [(seconds + 1,)]):
         put(heads(mine, theirs), 0, 0, t, nxt[0])
-    marks = [0.0] + sorted(shots) + [seconds + 1]
-    for i, (a, b) in enumerate(zip(marks, marks[1:])):
+    marks = [0.0] + sorted([*shots, *filled]) + [seconds + 1]
+    left, more = 26, 50
+    for a, b in zip(marks, marks[1:]):
+        left, more = (25, more - 25 + left) if a in filled else (left - 1, more)
         if shots:
-            put(np.dstack([ammo(25 - i), np.full((60, 160), 255)]), 1240, 994, a, b)
+            put(np.dstack([gun(left, more) if filled else ammo(left), np.full((60, 160), 255)]), 1240, 994, a, b)
+    for a, b in busy:
+        put(np.full((60, 160, 4), (70, 70, 70, 255)), 1240, 994, a, b)
+        put(np.full((372, 300, 4), (90, 85, 80, 255)), 1596, 552, a, b)      # 那里站着一面墙，杂色方块上看不清
+        put(weapons("", 6), 1596, 552, a, b)
+    bars, marks = [1, 1, 1, 1], [0.0] + [t for _, t in sorted(cast, key=lambda c: c[1])] + [seconds + 1]
+    for i, (a, b) in enumerate(zip(marks, marks[1:]) if cast else ()):
+        if i:
+            bars[sorted(cast, key=lambda c: c[1])[i - 1][0]] = 0
+        put(abilities(bars, 6), 0, 972, a, b)
     for name, a, b in held:
         put(np.dstack([corner(name), np.full((60, 160), 255)]), 1240, 994, a, b)
     g = max(1, int(round(gop * fps)))
