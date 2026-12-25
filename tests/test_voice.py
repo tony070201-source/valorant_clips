@@ -125,14 +125,19 @@ def test_waits_until_it_is_calm(tmp_path, place):
     (clip,), _, _, _ = highlights.plan(r, True, place.conf)
     (_, stop), (go, _) = clip.segs
     assert 11.6 < stop <= 12.3 and 34 <= go <= a
-    (clip,), _, _, _ = highlights.plan(dict(r, loud=[], cast=[]), True, place.conf)
-    (_, stop), (go, _) = clip.segs
+    still = dict(r, loud=[], cast=[], talk=[])
+
+    def joint(**more):
+        (clip,), _, _, _ = highlights.plan(dict(still, **more), True, place.conf)
+        return clip.segs[0][1], clip.segs[1][0]
+    stop, go = joint()
     assert abs(stop - 9.9) < .3 and abs(go - 35.9) < .3
-    (clip,), _, _, _ = highlights.plan(dict(r, loud=[], cast=[], reloads=[[9.0, 11.5]]), True, place.conf)
-    assert abs(clip.segs[0][1] - 11.6) < .3                                    # 正在换弹
+    assert abs(joint(reloads=[[9.0, 11.5]])[0] - 11.6) < .3                    # 正在换弹
+    assert abs(joint(loud=[0 if 90 <= i < 120 else -40 for i in range(460)])[0] - 12.0) < .3       # 很响，不知道是什么声音
     for name, end in ("knife", 12.0), ("overdrive", 12.0), ("tour de force", 9.9):      # 飞刀拿出来又收起来了，没打死人
-        (clip,), _, _, _ = highlights.plan(dict(r, loud=[], cast=[], held=[[name, 9.5, 11.0]]), True, place.conf)
-        assert abs(clip.segs[0][1] - end) < .3
+        assert abs(joint(held=[[name, 9.5, 11.0]])[0] - end) < .3
+    (x, y), = r["talk"]                                                        # 说得很轻也一样：说完了才停，不从半句话接上
+    assert 11.7 < y <= joint(talk=[[x, y]])[0] < y + .3 and 33.9 < joint(talk=[[34.3, 36.5]])[1] <= 34.3
 
 
 def test_a_clip_of_one_kill_waits_for_the_sentence(tmp_path, place):
