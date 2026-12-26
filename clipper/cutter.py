@@ -23,7 +23,7 @@ TIMING = {
     "won": 4.0,            # 杀完几秒以内就赢了的，自己死了也留到赢
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 3.0,    # 击杀后
-    "talk": 2.0,           # 只有一杀的，停下来的时候有人说到一半：最多再等几秒，让他说完
+    "talk": 2.0,           # 成品要停的时候有人说到一半：最多再等几秒，让他说完
 }
 
 # 找平静的时候：低到多少分贝算静下来了（见 voice.listen）；多看一秒走路，要能再静几分贝才值得；
@@ -77,10 +77,10 @@ def ending(last, t, changes, deaths, won):
 
 
 def said(b, k, t, talk, deaths):
-    """只有一杀的本来停在 b，那时有人正说到一半：等他说完。等不到的（一直在说个不停）就不等；
-    自己死了的，和别的一样，最多到死后几秒。talk 是有人在说话的几段 [(从, 到)]"""
+    """本来停在 b，那时有人正说到一半：等他说完。等不到的（一直在说个不停）就不等；
+    自己死了的，最多等到死后几秒，不过本来就留得更久的（刚杀完就赢了）不往回缩。talk 是有人在说话的几段 [(从, 到)]"""
     done = next((y for x, y in talk if x < b < y <= b + t["talk"]), b)
-    return min([done] + [d + t["died"] for d in deaths if d > k - .5])
+    return max(b, min([done] + [d + t["died"] for d in deaths if d > k - .5]))
 
 
 def unbroken(whole, damaged):
@@ -126,7 +126,7 @@ def calm(stop, go, t, keys, loud, middle, kills, deaths):
     return (x, y) if bad < WORTH * (go - stop) else (go, go)
 
 
-def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), talk=(), whole=()):
+def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), whole=()):
     """一处高光（几次击杀的时间）要留下的几段 [[从, 到]]，还没对齐关键帧"""
     kills = [k for k in kills if not any(x < k < y for x, y in damaged)]     # 坏画面里的没法剪
     if not kills:
@@ -139,7 +139,7 @@ def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), talk=
         if i and k - kills[i - 1] > t["join"]:
             a = rest(kills[i - 1], k, fired, t)[1]
         if k == last:
-            b = said(b, k, t, talk, deaths) if short else ending(k, t, changes, deaths, won)
+            b = b if short else ending(k, t, changes, deaths, won)
         elif kills[i + 1] - k > t["join"]:
             b = rest(k, kills[i + 1], fired, t)[0]
         for x, y in damaged:
@@ -164,7 +164,7 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()
     if not len(keys):
         return []
     rough = sorted(s for kills, short, *whole in scenes
-                   for s in around(kills, timing, short, changes, damaged, deaths, won, fired, talk, *whole))
+                   for s in around(kills, timing, short, changes, damaged, deaths, won, fired, *whole))
     segs = []
     for a, b in rough:                                      # 几处挨在一起、有重叠的并成一段
         if segs and a <= segs[-1][1]:
@@ -175,6 +175,11 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()
         if timing["calm"] and right[0] - left[1] > timing["min_skip"] and not broken_between(left[1], right[0], damaged):
             left[1], right[0] = calm(left[1], right[0], timing, keys, loud, [(HALFWAY, cast), (HALFWAY, talk), (RELOADING, reloads)],
                                      [k for ks, *_ in scenes for k in ks], deaths)
+    outside = list(damaged)
+    if segs:                                                # 整个成品的结尾，不管是怎么定的，都等人说完。坏画面不能碰
+        stop = segs[-1][1]
+        segs[-1][1] = min([said(stop, max(k for ks, *_ in scenes for k in ks), timing, talk, deaths)] + [x for x, _ in damaged if x >= stop])
+        outside += [(x, y) for x, y in talk if x >= segs[-1][1]]                    # 停下来以后才开口的，不要带进来半个字
     keys, out = np.asarray(keys), []
     for want, b in segs:
         want = max(want, keys[0])
@@ -183,8 +188,8 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()
             a = float(next(iter(keys[keys > want]), end))
         b = min(b, end)
         nxt = keys[keys >= b]
-        into = any(max(b, x) < min(nxt[0], y) for x, y in damaged) if len(nxt) else True
-        if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面
+        into = any(max(b, x) < min(nxt[0], y) for x, y in outside) if len(nxt) else True
+        if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面和下一句话
             b = float(nxt[0])
         if out and a <= out[-1][1] + timing["min_skip"] and not broken_between(out[-1][1], a, damaged):
             out[-1][1] = max(b, out[-1][1])

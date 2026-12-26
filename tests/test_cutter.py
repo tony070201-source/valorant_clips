@@ -356,7 +356,43 @@ def test_a_single_kill_is_cut_very_short():
 def test_nobody_is_cut_off_in_the_middle_of_a_sentence(talk, died, stop):
     """只有一杀的停下来的时候，队友正说到一半：最多再等 2 秒，让他说完"""
     assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=died, talk=talk) == [[17.0, stop]]
-    assert cutter.segments([([20.0], False)], KEYS, 80.0, talk=[(21.0, 27.0)]) == [[14.0, 26.0]]      # 别的本来就留得久
+    assert cutter.segments([([20.0], False)], KEYS, 80.0, talk=talk) == [[14.0, 26.0]]      # 别的本来就留得久
+
+
+@pytest.mark.parametrize("talk, died, won, stop", [
+    ([(25.0, 27.5)], [], [], 27.5), ([(25.0, 28.0)], [], [], 28.0), ([(25.0, 28.25)], [], [], 26.0), ([(26.5, 27.0)], [], [], 26.0),
+    ([(25.0, 28.0)], [23.0], [], 26.5), ([(25.0, 28.0)], [21.0], [], 24.5),       # 自己死了的，还是死后 3.5 秒就停
+    ([(25.0, 28.0)], [17.0], [], 28.0),                                           # 最后一杀以前死过的（又被救起来了），不算
+    ([(26.0, 28.5)], [], [23.0], 28.5), ([(26.0, 28.5)], [21.0], [23.0], 26.5),   # 刚杀完就赢了的：死了也留到赢，不往回缩，也不再多等
+])
+def test_the_end_of_every_clip_waits_for_the_sentence(talk, died, won, stop):
+    """不止一杀的也一样：停下来的时候有人说到一半，最多再等 2 秒"""
+    assert cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, changes=won, won=won, deaths=died, talk=talk) == [[10.0, stop]]
+
+
+def test_only_the_very_end_waits_for_the_sentence():
+    """后面还有一处高光的，前一处不算结尾：停在哪里由 calm 挑"""
+    timing = dict(cutter.TIMING, calm=0)
+    assert cutter.segments([([20.0], False), ([60.0], False)], KEYS, 80.0, timing=timing, talk=[(25.0, 27.0), (65.0, 67.0)]) == [[14.0, 26.0], [54.0, 67.0]]
+
+
+def test_whatever_decides_the_end_it_waits_for_the_sentence():
+    """残局、整个技能要从头留到尾的，停的时候一样等人说完；前面的画面坏了就停在坏的以前"""
+    long = [([20.0], False, [(18.0, 34.0)])]
+    assert cutter.segments(long, KEYS, 80.0) == [[14.0, 35.0]]
+    assert cutter.segments(long, KEYS, 80.0, talk=[(34.0, 36.5)]) == [[14.0, 36.5]]
+    assert cutter.segments(long, KEYS, 80.0, talk=[(34.0, 36.5)], damaged=[(36.0, 40.0)]) == [[14.0, 36.0]]
+    assert cutter.segments([([20.0], False)], KEYS, 80.0, talk=[(25.0, 28.0)], damaged=[(26.0, 30.0)]) == [[14.0, 26.0]]
+    assert cutter.segments([([20.0], False)], KEYS, 80.0, talk=[(25.0, 28.0)], damaged=[(5.0, 8.0)]) == [[14.0, 28.0]]
+
+
+@pytest.mark.parametrize("talk, stop", [
+    ([(26.5, 29.0)], 26.25), ([(26.25, 29.0)], 26.25), ([(24.0, 26.5), (26.875, 29.0)], 26.5),      # 停下来以后才开口：不往后靠到关键帧
+    ([(27.0, 29.0)], 27.0), ([], 27.0), ([(26.0, 29.0)], 27.0),                                     # 不碍事的、本来就等不到的，照旧
+])
+def test_the_next_sentence_is_not_begun(talk, stop):
+    """关键帧隔得远的录像：不会为了对齐关键帧，带进来下一句话的开头"""
+    assert cutter.segments([([20.25], False)], np.arange(0, 80, 1.0), 80.0, talk=talk) == [[14.0, stop]]
 
 
 def test_scenes_that_touch_become_one_piece():

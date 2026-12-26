@@ -2,7 +2,7 @@
 """听声音：什么时候有多响，什么时候有人在说话。从头到尾听一遍，只读声音，不解画面，所以很快。
 
 中间剪掉的，两头要落在平静的时候（见 cutter.calm）：游戏的声音静下来了，也没有人话说到一半。
-只有一杀的成品很短，停下来的时候队友正说到一半的，等他说完（最多等几秒见 cutter.TIMING 的 "talk"）。
+成品要停的时候有人正说到一半的，等他说完（最多等几秒见 cutter.TIMING 的 "talk"）。
 
 人声在频谱上是一叠隔得一样远的横线，隔多远就是音高，说话的时候一直在上下动。枪声、脚步是一片沙沙的，没有线；
 嗡嗡声、滴答声、技能的声音也有线，可是停在那里不动，或者只有一两条。英雄的台词、播报也是人声，一样算。
@@ -14,6 +14,7 @@ from .ffmpeg import run
 RATE, STEP, WIDE = 16000, 400, 1024         # 每 1/40 秒看一次，每次看 1/16 秒
 STACKS = (3400, 1.6), (1500, 2.4)           # 到多少 Hz 为止的线，要对得多齐才算人声（分贝）。上面被枪声盖住了，就只看下面的
 MOVES = 40                                  # 前后各这么多次里一直不动的线不算
+MORE = 60 * STEP                            # 一分钟一分钟听的时候，前后各多听一点（1.5 秒），接起来的地方才听得准
 PAUSE, WORD = .5, 6                         # 停得比这久（秒）才算说完一句；一句里有声音的不到这么多次，不是在说话
 TAIL = .2                                   # 最后一个字后面留一点
 CELL, DEEP = 4, 250                         # 每几格合起来算一次有多响（0.1 秒）；比这低的嗡嗡声不算
@@ -26,9 +27,13 @@ def listen(path):
     sound = np.frombuffer(run(["-v", "error", "-copyts", "-vn", "-i", path, "-map", "0:a:0?", "-ac", "1", "-af",
                                "aresample=%d:async=1:first_pts=0" % RATE, "-f", "s16le", "-"], binary=True)[1], "<i2")
     power, voice, minute = [np.zeros(0)], [np.zeros(0, bool)], 60 * RATE
-    for i in range(0, len(sound), minute):                  # 一分钟一分钟地算，很长的录像才不会占太多内存
-        f = sound[i:i + minute]
-        voice.append(voiced(f))
+    cuts = list(range(0, len(sound), minute))               # 一分钟一分钟地算，很长的录像才不会占太多内存
+    if len(cuts) > 1 and len(sound) - cuts[-1] < minute / 2:
+        cuts.pop()                                          # 最后剩下一点点，不知道多响才算响：和前一分钟一起听
+    for i, j in zip(cuts, cuts[1:] + [len(sound)]):
+        a = max(i - MORE, 0)
+        voice.append(voiced(sound[a:j + MORE])[(i - a) // STEP:][:(j - i) // STEP])
+        f = sound[i:j]
         f = f[:len(f) // (CELL * STEP) * CELL * STEP].reshape(-1, STEP).astype(np.float32) / 32768 * np.hanning(STEP)
         heard = np.abs(np.fft.rfft(f, 2 * STEP)) ** 2
         power.append(heard[:, np.fft.rfftfreq(2 * STEP, 1 / RATE) >= DEEP].sum(1).reshape(-1, CELL).mean(1))
