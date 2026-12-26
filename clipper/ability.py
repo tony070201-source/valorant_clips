@@ -55,7 +55,7 @@ def stretches(times, held):
 
 
 def busy(cast, held):
-    """手上正忙着、不要剪在里面的几段：cast 是放技能、换弹的，加上飞刀和 Neon 的大招拿在手上的时候。
+    """手上正忙着、不要剪在里面的几段：在放技能、下包或者拆包的，加上飞刀和 Neon 的大招拿在手上的时候。
     Chamber 的大狙和平时拿着狙一样，不算"""
     return cast + [[a - RAISED, b + RAISED] for name, a, b in held if name != "tour de force"]
 

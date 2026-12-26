@@ -2,18 +2,18 @@
 
 [![tests](https://github.com/tony070201-source/valorant_clips/actions/workflows/tests.yml/badge.svg)](https://github.com/tony070201-source/valorant_clips/actions/workflows/tests.yml)
 
-Finds your own kills in Valorant recordings and cuts them into highlight clips at original quality. Nothing is re-encoded, and the recordings are only read, never changed.
+Finds your own kills in Valorant recordings and cuts them into highlight clips at original quality. The picture is never re-encoded, and of the sound only two thirds of a second where [a cut stays loud](#between-two-fights). The recordings are only read, never changed.
 
 中文说明在[最后](#中文说明)。
 
 ## How it works
 
-1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again. From the sound it keeps how loud it is in every tenth of a second, and when somebody [was talking](#a-single-kill) after a kill.
+1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again. From the sound it keeps how loud it is in every tenth of a second, and when somebody [is talking](#hearing-speech).
 2. Find your own kills: the rows with a yellow outline in the kill feed, top right. A row stays for 4.75 seconds, moves up and may be hidden for a moment; it still counts once.
 3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the [score](#reading-the-score) at the top decides.
 4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name), and every round that has some becomes a clip of its own.
 5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one, or until the round is won. Kills up to 10 seconds apart stay connected, so a fight feels continuous; if they are further apart, the [walking between them](#between-two-fights) is cut out at a calm moment. A clip of [a single kill](#a-single-kill) takes 6 seconds. Some things [stay in one piece](#what-stays-in-one-piece) for longer.
-6. Join the pieces at keyframes, without re-encoding, then read the finished clip once more. It gets its name only if the picture is whole and no piece has lost its end.
+6. Join the pieces at keyframes, without re-encoding, and fade the sound where a join is still loud. Then read the finished clip once more. It gets its name only if the picture is whole and no piece has lost its end.
 
 ## Highlights in recordings without a name
 
@@ -44,11 +44,19 @@ The bullets left are read in every small picture, about four times a second. A s
 
 If no more than 6 seconds could go, nothing is cut: a jump that short looks like a fault in the recording. Two kills only a little further apart also stay connected if there were more shots between them. In longer gaps such shots are left out. In 46 of the 53 gaps that have some my health did not fall: most of them go into smoke.
 
-The cut itself waits for a calm moment, so that no voice and no ability breaks off in the middle. For this the clip may stay up to 3.5 seconds longer, and come back up to 3.5 seconds earlier. Of the keyframes in that time the program takes the pair with the least to be heard in the 0.3 seconds beside the cut, and outside of any ability; one more second of walking has to make it at least 3 dB quieter. If it is loud everywhere and not much would go, nothing is cut. Loudness is measured against the loud moments of the same recording. Abilities are seen in two places. In the four bars at the bottom of the screen, a part of one turns from green to grey when the ability is used. And the list of weapons on the right appears for a few seconds whenever something else is taken in hand: if nothing in it is lit, the hands are busy with an ability, with planting or with defusing. An ultimate that is held like a weapon, Jett's knives or Neon's, counts from when it is drawn until it is put away. A reload counts as well, from 1.75 seconds before the number of bullets goes up. Without this rule 153 of the 192 cuts in my clips broke off an ability, a reload or a sound louder than −15 dB. With it 51 of 189 do.
+The cut itself waits for a calm moment, so that no sentence and no ability breaks off in the middle. For this the clip may stay up to 3.5 seconds longer, and come back up to 3.5 seconds earlier. Of the keyframes in that time the program takes the pair with the least to be heard in the 0.3 seconds beside the cut, outside of any ability and not in the middle of [a sentence](#hearing-speech); one more second of walking has to make it at least 3 dB quieter. Where something has to break off, an ability or a sentence counts like 30 dB, and a reload like 10. If no moment is calm and not much would go, nothing is cut. Loudness is measured against the loud moments of the same recording. Abilities are seen in two places. In the four bars at the bottom of the screen, a part of one turns from green to grey when the ability is used. And the list of weapons on the right appears for a few seconds whenever something else is taken in hand: if nothing in it is lit, the hands are busy with an ability, with planting or with defusing. An ultimate that is held like a weapon, Jett's knives or Neon's, counts from when it is drawn until it is put away. A reload counts as well, from 1.75 seconds before the number of bullets goes up. Without this rule 161 of the 192 cuts in my clips broke off an ability, a reload, a sentence or a sound louder than −15 dB. With it 52 of 179 do.
+
+Of those, 42 are still louder than −15 dB on one side. There the sound goes down within 0.4 seconds and comes up again within 0.25, so that it does not break off like a fault. For this the 30 or so packets of sound around the join, 1,024 samples each, are decoded, turned down and encoded again. Each new packet is made exactly as long as the old one, with the padding that AAC has for this, and written into its place. Everything else in the file stays as it is: the picture, the rest of the sound and all times.
 
 ### A single kill
 
-A clip of a single kill shows 3 seconds before it and 3 after it. That is often in the middle of a teammate's reaction, so if somebody is talking at that moment the clip waits up to 2 seconds for the end of the sentence. Voices are told from shots and steps by their pitch: a voice repeats itself 80 to 400 times a second, noise does not. Some sounds of the game do so too, and then the clip is up to 2 seconds longer for nothing.
+A clip of a single kill shows 3 seconds before it and 3 after it. That is often in the middle of a teammate's reaction, so if somebody [is talking](#hearing-speech) at that moment the clip waits up to 2 seconds for the end of the sentence.
+
+### Hearing speech
+
+A voice is a stack of evenly spaced lines in the spectrum, 80 to 400 Hz apart, and the stack moves up and down while somebody talks. Shots and steps have no lines. A hum, a beep or the sound of an ability has lines too, but they stay where they are, so whatever has not moved for a second is taken out first. When shots cover the upper lines, those below 1,500 Hz are enough. Words less than half a second apart belong to one sentence.
+
+The agents and the announcer speak as well, and the program does not tell them from teammates. In my recordings somebody talks 26% of the time, and half of the sentences take about a second or less. I compared this with the spectrograms of 24 places drawn at random. The first version looked only for a pitch, and took hums and steps for talking in half of a recording.
 
 ### What stays in one piece
 
@@ -148,7 +156,7 @@ Copy `local_config.example.json` to `local_config.json`. That file stays on your
 | `output` | Where clips go: a name inside the recordings folder, or a full path. If a cloud service syncs that folder, a full path elsewhere keeps the clips out of it |
 | `store` | Where recognition results are kept |
 | `skip_words` | Recordings with these words in their name are left alone, such as those of friends. A date and time leaves out a single recording |
-| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all, and `calm` how far either end of such a cut may move to find a calm moment; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill, and `talk` is how long those may wait for the end of a sentence |
+| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all, and `calm` how far either end of such a cut may move to find a calm moment; `fade` is how long the sound takes to go down where a join stays loud, and 0 leaves it alone; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill, and `talk` is how long those may wait for the end of a sentence |
 | `plain_3k` | Whether three ordinary kills in a round are cut as well |
 | `flick_degrees`, `small_flick_degrees` | How far a flick must turn, and how far if one or two bullets were enough |
 | `one_tap` | Whether one taps are cut |
@@ -176,18 +184,19 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | `clipper/enemy.py` | Follow the enemy back from a sniper shot |
 | `clipper/alive.py` | Count who is still alive on each side |
 | `clipper/ability.py` | See when an ultimate is in the hand, and when the hands are busy with an ability or the spike |
-| `clipper/voice.py` | Measure how loud it is, and hear whether somebody is talking after a kill |
+| `clipper/voice.py` | Measure how loud it is, and hear when somebody is talking |
 | `clipper/pick.py` | Choose the highlights |
 | `clipper/scan.py` | Read a recording once and keep the result |
 | `clipper/twins.py` | Find recordings of the same moment |
 | `clipper/cutter.py` | Choose cut points, cut, make the contact sheet |
+| `clipper/fade.py` | Fade the sound at a join, without touching anything else in the clip |
 | `clipper/highlights.py` | One recording from start to finish |
 | `clipper/files.py` | Settings; find recordings; save safely while other programs hold files |
 | `clipper/cli.py` | Work through all recordings with several processes |
 
 ## 中文说明
 
-从 Valorant 录像里找出你自己的击杀，按原画质剪成高光。不重新编码，原片只读。
+从 Valorant 录像里找出你自己的击杀，按原画质剪成高光。画面不重新编码，声音只有接口太响的地方重新编码半秒多，原片只读。
 
 - 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做，出过错的也会再试。
 - 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
@@ -197,7 +206,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 同一段连着存了好几遍的，只剪最新的一份。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
 - 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着。
-- 中间剪掉的，剪的那一下会挑平静的时候：没在放技能、换弹、下包或者拆包，声音也停了。为了等到这样的时候，前后最多各多留 3.5 秒。
+- 中间剪掉的，剪的那一下会挑平静的时候：没在放技能、换弹、下包或者拆包，游戏的声音也停了；有人在说话的，等他说完、停下来的那一下再剪。为了等到这样的时候，前后最多各多留 3.5 秒。还是很响的，声音先弱下去再起来，不会突然掐断。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
 - 杀完以后自己死了：死后 3.5 秒就停，后面是队友的视角，赢没赢都不留。只有最后一杀以后 4 秒以内就赢了的，才留到赢。
 - 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。一个录像剪出两个的，名字里写着 `(1 of 2)` 和 `(2 of 2)`。已经有的成品不会被覆盖，想重剪就先删掉它。
