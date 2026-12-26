@@ -50,7 +50,11 @@ Of those, 42 are still louder than −15 dB on one side. There the sound goes do
 
 ### A single kill
 
-A clip of a single kill shows 3 seconds before it and 3 after it. That is often in the middle of a teammate's reaction, so if somebody [is talking](#hearing-speech) at that moment the clip waits up to 2 seconds for the end of the sentence.
+A clip of a single kill shows 3 seconds before it and 3 after it.
+
+### The end of a clip
+
+A clip often stops in the middle of a teammate's reaction. If somebody [is talking](#hearing-speech) at that moment, it waits up to 2 seconds for the end of the sentence. Whoever goes on for longer is not waited for, and after your own death the clip still stops within 3.5 seconds.
 
 ### Hearing speech
 
@@ -156,7 +160,7 @@ Copy `local_config.example.json` to `local_config.json`. That file stays on your
 | `output` | Where clips go: a name inside the recordings folder, or a full path. If a cloud service syncs that folder, a full path elsewhere keeps the clips out of it |
 | `store` | Where recognition results are kept |
 | `skip_words` | Recordings with these words in their name are left alone, such as those of friends. A date and time leaves out a single recording |
-| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all, and `calm` how far either end of such a cut may move to find a calm moment; `fade` is how long the sound takes to go down where a join stays loud, and 0 leaves it alone; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill, and `talk` is how long those may wait for the end of a sentence |
+| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all, and `calm` how far either end of such a cut may move to find a calm moment; `fade` is how long the sound takes to go down where a join stays loud, and 0 leaves it alone; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill, and `talk` is how long any clip may wait at its end for somebody to finish a sentence |
 | `plain_3k` | Whether three ordinary kills in a round are cut as well |
 | `flick_degrees`, `small_flick_degrees` | How far a flick must turn, and how far if one or two bullets were enough |
 | `one_tap` | Whether one taps are cut |
@@ -201,11 +205,11 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做，出过错的也会再试。
 - 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
 - 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；没写几杀就剪最后有击杀的那一回合。
-- 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；残局都剪：一个人对着两个以上打死至少两个，或者一杀就赢下来；单独一杀的看甩枪、一枪爆头和难打的狙，只留 6 秒；停下来的时候队友正说到一半的，最多再等 2 秒让他说完。
+- 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；残局都剪：一个人对着两个以上打死至少两个，或者一杀就赢下来；单独一杀的看甩枪、一枪爆头和难打的狙，只留 6 秒。
 - 录像存的是最后几分钟，真正要的多半在最后一回合。后面的回合里有可剪的，前面回合里单独的几下（甩枪、一枪爆头、狙这些）就不剪了；要整个剪的三杀以上和残局，在哪个回合都留。不同的回合分开存，一个回合一个成品，不接在一起。
 - 同一段连着存了好几遍的，只剪最新的一份。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
-- 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着。
+- 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒；要停的时候有人正说到一半，最多再等 2 秒让他说完。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着。
 - 中间剪掉的，剪的那一下会挑平静的时候：没在放技能、换弹、下包或者拆包，游戏的声音也停了；有人在说话的，等他说完、停下来的那一下再剪。为了等到这样的时候，前后最多各多留 3.5 秒。还是很响的，声音先弱下去再起来，不会突然掐断。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
 - 杀完以后自己死了：死后 3.5 秒就停，后面是队友的视角，赢没赢都不留。只有最后一杀以后 4 秒以内就赢了的，才留到赢。
