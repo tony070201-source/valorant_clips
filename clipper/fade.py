@@ -112,13 +112,16 @@ def write(clip, sound, first, new):
 
 def soften(clip, at, down):
     """成品第 at 秒是个接口：声音在前面 down 秒里弱下去，后面再起来。有几条声音就都做。
-    返回做成了没有。没做成的那一条，一个字节都不变"""
+    返回做成了没有。没做成的那一条，一个字节都不变。接口旁边本来就没声音的那一条（比如单独录的、静音的麦克风）不用做"""
     track, done, at = 0, True, at + reader.begins(clip)
     while True:
         sound = packets(clip, track)
         if not sound:
             return done and track > 0
         when = [t for _, _, t, _ in reader.packets(clip, [], which="a:%d" % track)]
+        if all(len(x) - 7 < SHORT for x, t in zip(sound, when) if abs(t - at) < down):
+            track += 1
+            continue
         made = quieter(sound, when, at, down)
         good = bool(made) and write(clip, sound, *made[:2])
         if good:

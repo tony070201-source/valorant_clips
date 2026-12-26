@@ -12,13 +12,14 @@ from clipper import cutter, fade, ffmpeg, highlights, reader, scan
 RATE = 48000
 
 
-def clip(path, seconds=6, sounds=1, rate=RATE, channels=2, codec=("aac", "-b:a", "160k", "-aac_pns", "0"), level=1, first=0):
-    """一个小成品：画面是测试图，每条声音是沙沙声加几个音，一直一样响。level 是 0 就一点声音都没有；从第 first 秒开始"""
+def clip(path, seconds=6, sounds=1, rate=RATE, channels=2, codec=("aac", "-b:a", "160k", "-aac_pns", "0"), first=0, silent=(), late=0):
+    """一个小成品：画面是测试图，每条声音是沙沙声加几个音，一直一样响。从第 first 秒开始；silent 是哪几条没有声音；
+    前 late 秒都没有声音"""
     t = np.arange(seconds * rate) / rate
     args = ["-f", "lavfi", "-t", str(seconds), "-i", "testsrc=s=320x180:r=30"]
     for i in range(sounds):
         x = np.random.default_rng(i).normal(0, .05, len(t)) + sum(np.sin(2 * np.pi * f * (i + 1) * t) for f in (220, 610, 1770)) * .1
-        np.repeat(x * level, channels).astype("<f4").tofile(path + ".%d.raw" % i)
+        np.repeat(x * (i not in silent) * (t >= late), channels).astype("<f4").tofile(path + ".%d.raw" % i)
         args += ["-f", "f32le", "-ar", str(rate), "-ac", str(channels), "-i", path + ".%d.raw" % i]
     maps = [x for i in range(sounds + 1) for x in ("-map", str(i))]
     fake._ff(args + maps + ["-c:v", "libx264", "-preset", "ultrafast", "-g", "15", "-c:a", *codec, "-output_ts_offset", str(first), "-f", "mp4", path])
@@ -90,7 +91,7 @@ def test_padding_is_skipped_when_playing(tmp_path):
 
 
 def test_what_cannot_be_done_stays_as_it_is(tmp_path, monkeypatch):
-    """太靠近开头结尾、不是 AAC、没有声音、整个是静的、八个声道、码率降不下来、写出来不对、不知道是哪一包的：一个字节都不变"""
+    """太靠近开头结尾、不是 AAC、没有声音、接口前面是静的、八个声道、码率降不下来、写出来不对、不知道是哪一包的：一个字节都不变"""
     p = clip(str(tmp_path / "a.mp4"))
     data = content(p)
     assert not fade.soften(p, .2, .4) and not fade.soften(p, 5.95, .4) and content(p) == data
@@ -104,11 +105,22 @@ def test_what_cannot_be_done_stays_as_it_is(tmp_path, monkeypatch):
     monkeypatch.setattr(reader, "packets", lambda *a, **b: every(*a, **b)[1:])
     assert not fade.soften(p, 3.0, .4) and content(p) == data
     monkeypatch.undo()
-    for name, how in ("b.mp4", dict(codec=("libmp3lame",))), ("c.mp4", dict(sounds=0)), ("d.mp4", dict(level=0)), ("e.mp4", dict(channels=8)):
+    for name, how in ("b.mp4", dict(codec=("libmp3lame",))), ("c.mp4", dict(sounds=0)), ("d.mp4", dict(late=2.8)), ("e.mp4", dict(channels=8)):
         q = clip(str(tmp_path / name), **how)
         data = content(q)
         assert not fade.soften(q, 3.0, .5) and content(q) == data, name
     assert fade.soften(p, 3.0, .4)
+
+
+@pytest.mark.parametrize("mute", [0, 1])
+def test_a_silent_track_needs_no_fade(tmp_path, mute):
+    """游戏和麦克风分开录、麦克风静音的：有声音的那条渐弱就算做成了，静音的那条不动。有声音的做不成，还是没做成"""
+    p = clip(str(tmp_path / "a.mp4"), sounds=2, silent=(mute,))
+    before = [fade.packets(p, i) for i in (0, 1)]
+    assert not fade.soften(p, .2, .4) and [fade.packets(p, i) for i in (0, 1)] == before
+    assert fade.soften(p, 3.0, .4)
+    after = [fade.packets(p, i) for i in (0, 1)]
+    assert after[mute] == before[mute] and after[1 - mute] != before[1 - mute]
 
 
 def test_which_joints_are_loud():
