@@ -66,15 +66,27 @@ def test_what_cannot_be_heard_is_not_talking():
 def test_listens_to_the_whole_recording(tmp_path):
     """时间是录像里的时间，一分钟一分钟听的，接起来也不会断；没有声音的录像也不会出错"""
     raw, wav, mute = (str(tmp_path / n) for n in ("a.raw", "a.wav", "a.mp4"))
-    said = [(3.0, 4.0), (21.0, 23.0), (59.0, 61.0)]
-    fake.speech(70, said).tofile(raw)
+    said = [(3.0, 4.0), (21.0, 23.0), (59.0, 61.0), (92.0, 94.0)]
+    fake.speech(95, said).tofile(raw)
     fake._ff(["-f", "s16le", "-ar", "16000", "-ac", "1", "-i", raw, wav])
     loud, talk = voice.listen(wav)
-    assert close(talk, said) and len(loud) == 700
+    assert close(talk, said) and len(loud) == 950
     fake._ff(["-i", wav, "-c:a", "aac", "-b:a", "128k", "-output_ts_offset", "5", mute])     # 不是从 0 秒开始的录像
     assert close(voice.listen(mute)[1], [(a + 5, b + 5) for a, b in said])
     fake._ff(["-f", "lavfi", "-t", "3", "-i", "testsrc=s=320x180:r=10", mute])
     assert voice.listen(mute) == ([], [])
+
+
+def test_a_full_minute_makes_no_difference(tmp_path):
+    """和一次从头听到尾一样：刚过整分钟就停了的嗡嗡声，不会当成有人说了一个字；最后剩下几秒，里面很轻的一句，和前面的枪声比才知道听不见"""
+    raw, wav, t = str(tmp_path / "a.raw"), str(tmp_path / "a.wav"), np.arange(95 * 16000) / 16000
+    said = [(20.0, 22.0), (65.0, 66.0)]
+    hum = sum(np.sin(2 * np.pi * 110 * k * t) for k in range(1, 7)) * 900 * np.clip(np.minimum(t - 58, 60.4 - t) * 3, 0, 1)
+    quiet = fake.speech(63, [(61.0, 62.0)]) * .05 + fake.speech(63, [(5.0, 9.0)], shots=np.arange(10, 59, .3)) * .8
+    for sound, want in (fake.speech(95, said) + hum, said), (quiet, [(5.0, 9.0)]):
+        np.clip(sound, -32768, 32767).astype("<i2").tofile(raw)
+        fake._ff(["-f", "s16le", "-ar", "16000", "-ac", "1", "-i", raw, wav])
+        assert close(voice.listen(wav)[1], want)
 
 
 def test_how_loud_it_is(tmp_path):
