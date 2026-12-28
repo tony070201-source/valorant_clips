@@ -191,13 +191,13 @@ def test_says_so_when_it_could_not_be_faded(tmp_path, place, monkeypatch):
 
 
 def test_a_clip_that_stops_while_it_is_loud(tmp_path, place):
-    """说个不停的，等不到他说完：声音在最后弱下去，别的都是原片里的"""
+    """说个不停的，等了 10 秒还是要停：声音在最后弱下去，别的都是原片里的"""
     p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 30, [8.0, 9.0], said=[(2.0, 29.0)])
     r, _ = scan.load(p, place.store, place.work)
     (one,), _, _, _ = highlights.plan(r, True, place.conf)
     (a, b), = one.segs
     last = max(k.time for s in one.found for k in s.kills)
-    assert abs(b - last - 6) < .3 and cutter.noisy(one.segs, r["loud"]) == [b - a]
+    assert abs(b - last - 16) < .01 and cutter.noisy(one.segs, r["loud"]) == [b - a]          # 最后一杀以后 6 秒，再等 10 秒
     done = highlights.do_one(p, True, place.job)
     assert done.state == "剪好" and "渐弱" not in done.note
     made = os.path.join(place.out, highlights.finished(r["name"], place.out)[0])

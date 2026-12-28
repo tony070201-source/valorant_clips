@@ -277,7 +277,7 @@ def load(path, store, work, keep=False):
             if keep or have:                                 # 本来就留着小图的，换成新的
                 save(packed, lambda dst: zip_up(tmp, dst))
             r = recognise(tmp)
-        r["loud"], r["talk"] = voice.listen(path)
+        r["loud"], r["talk"] = voice.listen(path, r["until"])
         save(saved, lambda dst: write_json(r, dst))
         return r, did
     finally:
