@@ -243,7 +243,7 @@ def test_put_away_and_taken_out_again():
     s = pick.Scene("2k", [kill(46), kill(52, gun="knife")], False)
     held = [["knife", 36.0, 36.5], ["knife", 40.0, 44.0], ["overdrive", 45.0, 46.0], ["knife", 47.0, 55.0]]
     assert pick.whole(s, held, TIMING) == [(36.0, 55.0)]
-    assert pick.whole(s, held, TIMING, [38.0]) == [(40.0, 55.0)] and pick.whole(s, held, TIMING, [], [43.8]) == [(47.0, 55.0)]
+    assert pick.whole(s, held, TIMING, {38.0: 44.75}) == [(40.0, 55.0)] and pick.whole(s, held, TIMING, {}, [43.8]) == [(47.0, 55.0)]
     twice = s._replace(kills=[kill(26, gun="knife"), *s.kills])
     assert pick.whole(twice, [["knife", 25.0, 37.0], ["knife", 47.0, 55.0]], TIMING) == [(25.0, 55.0)]
     assert pick.whole(twice, [["knife", 25.0, 36.5], ["knife", 47.0, 55.0]], TIMING) == [(47.0, 55.0), (25.0, 36.5)]
@@ -264,20 +264,23 @@ def test_carried_around_for_a_long_time():
 
 
 @pytest.mark.parametrize("changes, deaths, end", [
-    ([48.0], [], 50.5),                                       # 过了一会儿才分出输赢
+    ([48.0], [], 54.75), ([50.0], [], 56.75),                 # 过了一会儿才分出输赢
     ([], [46.0], 48.5), ([48.0], [46.0], 48.5),               # 自己也死了：不等这一回合完
-    ([46.0], [47.0], 48.5),                                   # 分出输赢以后才死的不管
-    ([5.0, 48.0], [6.0], 50.5), ([5.0], [6.0, 46.0], 48.5),   # 早就过去了的也不管
+    ([46.0], [47.0], 52.75),                                  # 分出输赢以后才死的不管
+    ([5.0, 48.0], [6.0], 54.75), ([5.0], [6.0, 46.0], 48.5),  # 早就过去了的也不管
     ([51.0], [25.0, 52.0], None), ([29.5], [], None),         # 隔得太久了；比分比最后一杀先变
     ([29.5], [36.0], None), ([36.0], [29.8], None),           # 已经分出输赢了才死的；和他同时倒下的
+    ([46.0], [46.3], 48.8),                                   # 他一死就输了，看着是比分先变
 ])
 def test_the_end_of_a_clutch_stays_in(changes, deaths, end):
-    """这里的时间剪的时候还会多留一秒：分出输赢以后 3.5 秒，自己死了以后也是 3.5 秒"""
-    last = pick.Scene("1v3", [kill(20, alive=(1, 3)), kill(30, alive=(1, 2))], False)
-    assert pick.whole(last, [], TIMING, changes, deaths) == [(20, 30)] + ([(30, end)] if end else [])
+    """留到下一回合开始以前。自己死了的，剪的时候还会多留一秒，是死后 3.5 秒"""
+    last, rounds = pick.Scene("1v3", [kill(20, alive=(1, 3)), kill(30, alive=(1, 2))], False), {c: c + 6.75 for c in changes}
+    assert pick.whole(last, [], TIMING, rounds, deaths) == [(20, 30)] + ([(30, end)] if end else [])
     mates = pick.Scene("4k", [kill(20, alive=(2, 3)), kill(30, alive=(2, 2))], False)
-    assert pick.whole(mates, [], TIMING, changes, deaths) == []
-    assert pick.whole(last._replace(short=True), [], TIMING, changes, deaths) == []               # 只剪几秒的不等结局
+    assert pick.whole(mates, [], TIMING, rounds, deaths) == []
+    assert pick.whole(last._replace(short=True), [], TIMING, rounds, deaths) == []               # 只剪几秒的不等结局
+    assert pick.whole(last, [], TIMING, {23.0: 29.75}, [36.0]) == [(20, 30)]                     # 早就分出输赢了，后来死的不管
+    assert pick.whole(last, [], TIMING, {46.0: 52.75}, [46.3], [46.0]) == [(20, 30), (30, 52.75)]            # 赢了以后才死的
 
 
 def test_died_with_the_ultimate_in_hand():

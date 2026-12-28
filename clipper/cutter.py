@@ -7,12 +7,13 @@ import numpy as np
 
 from . import files, reader
 from .ffmpeg import run
+from .rounds import decided, died
 
 # 默认留几秒，可以在 local_config.json 里改
 TIMING = {
     "before": 6.0,         # 每次击杀前
     "after": 5.5,          # 每次击杀后
-    "last": 6.0,           # 最后一杀后面（ACE / CLUTCH 字样）
+    "last": 6.0,           # 最后一杀后面。活着打完这一回合的，留到下一回合开始以前，不看这个
     "join": 10.0,          # 两次击杀隔不到这么多秒，中间一直连着；隔得更久就把中间剪掉
     "rest": 2.0,           # 中间剪掉的，前后没在打的不留：打完（那时击杀的图标刚好消失）和下次开打以前，各留几秒
     "clutch_join": 20.0,   # 残局（自己这边只剩自己）有东西看，隔到这么多秒也连着
@@ -63,41 +64,39 @@ def rest(a, b, fired, t):
     return early, late
 
 
-def decided(last, changes):
-    """最后一杀以后，这一回合什么时候分出的输赢。打死他以前刚分出来的也算；15 秒以后的太久了，不算"""
-    return [c for c in changes if last - 3 < c <= last + 15]
+def ending(last, t, rounds, deaths, won):
+    """最后一杀以后留到第几秒；那时有人说到一半的，最晚等到第几秒。返回 (几秒, 几秒)，没有限制的是 inf。
+
+    活着打完这一回合的，留到下一回合开始以前的最后一张画面；没看到怎么结束的，留 t["last"] 秒。
+    自己死了的，再往后是队友的视角，死后 t["died"] 秒就停；死得太晚的，不等到他死。
+    死了，可是刚杀完几秒就赢了的，留到看得清赢了，最晚等到下一回合开始以前。"""
+    over, until = decided(last, rounds)
+    dead = died(last, over, deaths, won)
+    stop = max([last + t["last"]] + [over + 3.5] * (over < np.inf))
+    if dead is None:
+        return stop if over == np.inf else max(until, last + 1), np.inf
+    if over in won and over <= last + t["won"]:
+        return stop, until
+    late = dead + t["died"]
+    return late if dead <= last + t["join"] else min(stop, late), late                      # 死得不太晚的，把怎么死的也放完
 
 
-def fallen(last, t, changes, deaths, won):
-    """最后一杀以后自己是什么时候死的：再往后是队友的视角，死后几秒就要停。没有死就是 None。
-    刚杀完几秒就赢了的，要留到赢，不算死了；分出输赢以后才死的也不算（他一死就输了的，看着可能是比分先变）"""
-    over = decided(last, changes)
-    if any(c in won and c <= last + t["won"] for c in over):
-        return None
-    return min((d for d in deaths if d > last - .5 and not any(c < d - .5 for c in over)), default=None)
-
-
-def ending(last, t, changes, died):
-    """最后一杀以后留到第几秒。平时至少 t["last"] 秒，很快分出输赢的，画面也留住。died 见 fallen"""
-    stop = max([last + t["last"]] + [c + 3.5 for c in decided(last, changes)])
-    if died is None:
-        return stop
-    return died + t["died"] if died <= last + t["join"] else min(stop, died + t["died"])        # 死得不太晚的，把怎么死的也放完
-
-
-def said(b, t, talk, died):
-    """本来停在 b，那时有人正说到一半：等他说完。等不到的（一直在说个不停）就不等；
-    自己死了的，最多等到死后几秒，不过本来就留得更久的不往回缩。talk 是有人在说话的几段 [(从, 到)]，died 见 fallen"""
+def said(b, t, talk, late):
+    """本来停在 b，那时有人正说到一半：等他说完，也不晚过 late（见 ending）。等不到的（一直在说个不停）就不等。
+    talk 是有人在说话的几段 [(从, 到)]"""
     done = next((y for x, y in talk if x < b < y <= b + t["talk"]), b)
-    return done if died is None else max(b, min(done, died + t["died"]))
+    return max(b, min(done, late))
 
 
-def unbroken(whole, damaged):
-    """从头到尾都要留着的几段（比如一整个技能），头尾各多留一秒。
-    坏画面还是要绕开，边上剩下的零头不到两秒就不要了"""
-    out = [[x - 1, y + 1] for x, y in whole]
+def unbroken(whole, kills, damaged, rounds):
+    """从头到尾都要留着的几段（比如一整个技能），头尾各多留一秒，不过里面最后一杀的下一回合不要。
+    坏画面还是要绕开，边上剩下的零头不到两秒就不要了，最后一杀以后断开了的也不接着放"""
+    out = []
+    for x, y in whole:
+        last = max((k for k in kills if k <= y + 1), default=x)
+        out.append([x - 1, min([y + 1] + [max(until, last + 1) for until in rounds.values() if last < until + .5])])
     for x, y in damaged:
-        out = [p for a, b in out for p in ([a, min(b, x)], [max(a, y), b]) if p[1] - p[0] > 2]
+        out = [p for a, b in out for p in ([a, min(b, x)], [max(a, y), b]) if p[1] - p[0] > 2 and p[0] < kills[-1]]
     return out
 
 
@@ -136,7 +135,7 @@ def calm(stop, go, t, keys, loud, middle, kills, deaths):
     return (x, y) if gone or bad < WORTH * (go - stop) else (go, go)
 
 
-def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), whole=()):
+def around(kills, t, short, rounds, damaged, deaths=(), won=(), fired=(), whole=()):
     """一处高光（几次击杀的时间）要留下的几段 [[从, 到]]，还没对齐关键帧"""
     if not kills:
         return []
@@ -148,7 +147,7 @@ def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), whole
         if i and k - kills[i - 1] > t["join"]:
             a = rest(kills[i - 1], k, fired, t)[1]
         if k == last:
-            b = b if short else ending(k, t, changes, fallen(k, t, changes, deaths, won))
+            b = min(b, max(decided(k, rounds)[1], k + 1)) if short else ending(k, t, rounds, deaths, won)[0]
         elif kills[i + 1] - k > t["join"]:
             b = rest(k, kills[i + 1], fired, t)[0]
         for x, y in damaged:
@@ -160,21 +159,21 @@ def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), whole
             segs[-1][1] = b                                # 到哪儿停看后面这一杀：刚打完就死了的，比前一杀该留的还早
         else:
             segs.append([a, b])
-    return segs + unbroken(whole, damaged)
+    return segs + unbroken(whole, kills, damaged, rounds)
 
 
-def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=(), won=(), fired=(), talk=(), loud=(), cast=(),
+def segments(scenes, keys, end, rounds={}, damaged=(), timing=TIMING, deaths=(), won=(), fired=(), talk=(), loud=(), cast=(),
              reloads=()):
     """把要剪的几处变成要留下的几段 [[从, 到]]，头尾落在关键帧上。
     scenes: [(几次击杀的时间, 是不是短的, 从头到尾不能剪断的几段)]，最后一样可以不写；
-    keys 是可以下刀的关键帧；changes 是每一回合结束的时刻，won 是其中自己赢的；
+    keys 是可以下刀的关键帧；rounds 是每一回合 {什么时候分出输赢: 画面到第几秒为止还是这一回合的}，won 是其中自己赢的；
     damaged 是画面坏掉的几段，绕开；deaths 是自己什么时候死的；fired 是自己在开枪的几段；talk 是有人在说话的几段；
     loud 是每 0.1 秒有多响，cast 是在放技能的几段，reloads 是在换弹的几段。"""
     if not len(keys):
         return []
     scenes = [([k for k in kills if not any(x < k < y for x, y in damaged)], *more) for kills, *more in scenes]       # 坏画面里的没法剪
     rough = sorted(s for kills, short, *whole in scenes
-                   for s in around(kills, timing, short, changes, damaged, deaths, won, fired, *whole))
+                   for s in around(kills, timing, short, rounds, damaged, deaths, won, fired, *whole))
     segs = []
     for a, b in rough:                                      # 几处挨在一起、有重叠的并成一段
         if segs and a <= segs[-1][1]:
@@ -185,10 +184,10 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()
         if timing["calm"] and right[0] - left[1] > timing["min_skip"] and not broken_between(left[1], right[0], damaged):
             left[1], right[0] = calm(left[1], right[0], timing, keys, loud, [(HALFWAY, cast), (HALFWAY, talk), (RELOADING, reloads)],
                                      [k for ks, *_ in scenes for k in ks], deaths)
-    outside = list(damaged)
+    outside = list(damaged) + [(until, until + timing["talk"] + 3) for until in rounds.values()]
     if segs:                                                # 整个成品的结尾，不管是怎么定的，都等人说完。坏画面不能碰
-        stop, died = segs[-1][1], fallen(max(k for ks, *_ in scenes for k in ks), timing, changes, deaths, won)
-        segs[-1][1] = min([said(stop, timing, talk, died)] + [x for x, _ in damaged if x >= stop])
+        stop, late = segs[-1][1], ending(max(k for ks, *_ in scenes for k in ks), timing, rounds, deaths, won)[1]
+        segs[-1][1] = min([said(stop, timing, talk, late)] + [x for x, _ in damaged if x >= stop])
         outside += [(x, y) for x, y in talk if x >= segs[-1][1]]                    # 停下来以后才开口的，不要带进来半个字
     keys, out = np.asarray(keys), []
     for want, b in segs:
@@ -199,7 +198,7 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING, deaths=()
         b = min(b, end)
         nxt = keys[keys >= b]
         into = any(max(b, x) < min(nxt[0], y) for x, y in outside) if len(nxt) else True
-        if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面和下一句话
+        if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面、下一回合和下一句话
             b = float(nxt[0])
         if out and a <= out[-1][1] + timing["min_skip"] and not broken_between(out[-1][1], a, damaged):
             out[-1][1] = max(b, out[-1][1])

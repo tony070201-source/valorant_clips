@@ -196,7 +196,7 @@ def test_a_recording_with_an_ability_and_a_death(tmp_path, place):
     (a, b), = kept(dict(r, held=[]))
     assert abs(a - 6) < .6 and abs(b - 24.5) < .6              # 没拿大招的：从第一杀前 6 秒，也是到死后 3.5 秒
     clutch = dict(r, held=[], deaths=[], changes=[36.0], kills=[dict(k, alive=[1, 2]) for k in r["kills"]])
-    ends = [kept(x)[-1][1] for x in (
+    ends = [kept(dict(x, until=[c + 6.5 for c in x["changes"]]))[-1][1] for x in (
         dict(r, changes=[23.5], won=[23.5]),                  # 死了以后队友赢下来了：不等
         dict(r, held=[], deaths=[18.0], changes=[20.5], won=[20.5]), dict(r, held=[], deaths=[18.0], changes=[20.5]),
         clutch, dict(clutch, changes=[38.0]),                 # 残局多等一会儿，这里等到录像结束；再久就不等了

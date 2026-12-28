@@ -15,7 +15,7 @@
 from collections import namedtuple
 
 from .enemy import SNIPERS
-from .rounds import apart, choose, count, hint, split_rounds
+from .rounds import apart, choose, count, decided, died, hint, split_rounds
 
 MANY = 3                         # 一回合几杀以上算高光
 QUICK = (2, 2.0), (3, 10.0)      # 几杀在几秒之内，算连续击杀
@@ -128,19 +128,21 @@ def uses(held, kills, stops, timing):
     return out
 
 
-def whole(s, held, timing, changes=(), deaths=()):
-    """这一处里从头到尾不能剪断的几段 [(从, 到)]，剪的时候头尾还会各多留一秒：
+def whole(s, held, timing, rounds={}, deaths=(), won=()):
+    """这一处里从头到尾不能剪断的几段 [(从, 到)]，剪的时候头尾还会各多留一秒，不过不进下一回合：
     残局里两杀隔得不太久的，最后一杀过后不太久就分出输赢的；用大招打死的，整个大招都留着，只有一杀的除外。
-    held 见 ability.stretches，timing 见 cutter.TIMING，changes、deaths 见 cutter.segments。"""
-    out, seconds, last, died = [], timing["clutch_join"], s.kills[-1], timing["died"] - 1
+    held 见 ability.stretches，timing 见 cutter.TIMING，rounds、deaths、won 见 cutter.segments。"""
+    out, seconds, last, stay = [], timing["clutch_join"], s.kills[-1].time, timing["died"] - 1
     if not s.short:
         out += [(a.time, b.time) for a, b in zip(s.kills, s.kills[1:]) if alone(b) and b.time - a.time <= seconds]
-    if not s.short and alone(last):                           # 自己也死了、分出输赢了，先到哪个算哪个；打死他以前就有了的，不等
-        ends = sorted([(c, c + 2.5) for c in changes if c > last.time - 3] + [(d, d + died) for d in deaths if d > last.time - .5])
-        out += [(last.time, y) for t, y in ends[:1] if last.time < t <= last.time + seconds]
-    for name, x, y in uses(held, s.kills, [*changes, *deaths], timing) if len(s.kills) > 1 else ():
+    if not s.short and alone(s.kills[-1]):                    # 自己也死了、分出输赢了，先到哪个算哪个；打死他以前就有了的，不等
+        over, until = decided(last, rounds, seconds)
+        dead = died(last, over, deaths, won)
+        t, y = (over, until) if dead is None else (dead, dead + stay)
+        out += [(last, y)] if last < t <= last + seconds else []
+    for name, x, y in uses(held, s.kills, [*rounds, *deaths], timing) if len(s.kills) > 1 else ():
         if any(k.gun == name and x - 1 < k.time < y + 1 for k in s.kills):               # 拿着它死的，留到死后几秒
-            out.append((x, min([d + died for d in deaths if x < d < y + 2] or [y])))
+            out.append((x, min([d + stay for d in deaths if x < d < y + 2] or [y])))
     return out
 
 
