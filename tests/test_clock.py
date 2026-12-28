@@ -1,0 +1,155 @@
+# -*- coding: utf-8 -*-
+"""读计时器：一回合分出输赢以后，画面到什么时候为止还是这一回合的。"""
+import numpy as np
+import pytest
+
+import fake
+from clipper import clock, scan
+from test_score import bar
+
+rng = np.random.default_rng(5)
+
+
+def shown(seconds, shift=(0, 0), noise=12.0, back=None):
+    """比分那一块，360 x 44，正中间画上计时器"""
+    a = bar(4, 7, noise=noise).astype(float)
+    if back is not None:
+        a[:] = back
+    t = np.roll(fake.timer(seconds), shift, (0, 1))
+    at = a[4:38, 135:225]
+    at += (t[..., :3] - at) * t[..., 3:] / 255
+    return np.clip(a, 0, 255).astype(np.uint8)
+
+
+def test_reads_every_time():
+    faces = [clock.strokes(shown(s, (int(rng.integers(-2, 3)), int(rng.integers(-1, 2))))) for s in range(100)]
+    assert clock.read(faces).tolist() == list(range(100))
+
+
+def test_says_nothing_when_there_is_no_time_to_read():
+    """没有计时器、整个是杂色的、天太亮看不清的"""
+    nothing = [bar(4, 7), rng.integers(0, 255, (44, 360, 3)).astype(np.uint8), np.zeros((44, 360, 3), np.uint8), shown(29, back=250)]
+    assert clock.read([clock.strokes(a) for a in nothing]).tolist() == [-1] * 4
+
+
+STEP = .25
+
+
+def aftermath(ends, counts=(), jumps=(), hidden=(), still=(), points=7, seconds=80):
+    """编一段：counts 是 [(从几秒起, 计时器从几往下数, 数几秒)]；jumps 是 {第几秒画面一下子变了: 变了多少}；
+    hidden 是比分和计时器都看不见的几段，still 是画面不动的几段，别的时候都在动"""
+    ts = np.arange(0, seconds, STEP)
+    left, change, calm, seen = np.full(len(ts), -1), np.full(len(ts), 12.0), np.zeros(len(ts), bool), np.ones(len(ts), bool)
+    for t, v, n in counts:
+        on = (ts >= t) & (ts < t + n)
+        left[on] = v - (ts[on] - t).astype(int)
+    for a, b in hidden:
+        left[(ts >= a) & (ts < b)], seen[(ts >= a) & (ts < b)] = -1, False
+    for a, b in still:
+        calm[(ts >= a) & (ts < b)] = True
+    for t, much in dict(jumps).items():
+        change[np.flatnonzero(ts < t)[-1]] = much
+    return clock.aftermath(ts, list(ends), left, change, calm, seen, np.where(seen, points, -1))
+
+
+def play(*args, **more):
+    """每一回合 [(什么时候分出输赢, 画面到第几秒为止还是这一回合的)]"""
+    return aftermath(*args, **more)[0]
+
+
+def test_until_the_next_round_begins():
+    """20 秒分出输赢，26.75 秒回到出生点：留到那以前的最后一张。换边的时候从 0:44 数起"""
+    for first in (29, 44):
+        assert play([20.0], [(20.0, 6, 6), (26.8, first, 25)], {26.75: 90}) == [(20.0, 26.5)]
+    assert play([20.0], [(28.0, 28, 25)], {26.75: 90, 24.0: 95}) == [(20.0, 26.5)]           # 过了一秒才看清计时器，画面早就换了
+    for first in (28, 43):                                   # 画面换得不明显，只有计时器说得准
+        assert play([20.0], [(28.8, first, 25)], {27.75: 24}) == [(20.0, 27.5)]
+    for counts in [(26.8, 29, 25), (66.3, 29, 13)], [(66.3, 29, 13)]:                          # 有一次没看清计时器的，不会当成是下一次
+        assert play([20.0, 60.0], counts, {26.75: 90, 66.25: 70}) == [(20.0, 26.5), (60.0, 66.0)]
+
+
+def test_the_clock_must_be_counting():
+    """像 0:29 的，停在那里不动、后面没接着往下数，或者是从 0:35 一路数下来的，都不是新的回合"""
+    for counts in [(23.0, 29, 1)], [(23.0, 29, 2), (25.0, 12, 5)], [(23.5, 35, 20)]:
+        assert play([20.0], counts, {23.0: 90}) == [(20.0, 26.5)]
+    once = np.r_[np.full(40, -1), 29 - np.arange(100) // 4, np.full(100, -1)]
+    swap = np.r_[np.full(40, -1), 44 - np.arange(20) // 4, np.full(40, -1), 29 - np.arange(100) // 4, np.full(40, -1)]          # 从 0:44 数到 0:29，中间没看清
+    for left in once, swap:
+        assert len(clock.begins(np.arange(0, 60, STEP), left, np.full(240, 5.0))) == 1            # 一个回合只有一次
+
+
+def test_only_the_picture_can_be_seen():
+    """计时器看不清，或者打完整场没有下一回合的：画面整个换掉那一下。太早的是自己转头，太晚的不等。什么都看不出来的当成 6.5 秒"""
+    assert play([20.0], jumps={28.25: 40}) == [(20.0, 28.0)]
+    assert play([20.0], jumps={22.0: 99, 27.0: 30, 28.25: 40}) == [(20.0, 26.75)]
+    assert play([20.0], jumps={25.5: 99}) == play([20.0], jumps={30.5: 99}) == play([20.0], jumps={27.0: 20}) == [(20.0, 26.5)]
+    assert play([78.0]) == [(78.0, 84.5)]                    # 录像先完了：剪的时候自然停在录像结尾
+
+
+@pytest.mark.parametrize("first", [29, 44])
+@pytest.mark.parametrize("seen", [24.5, 25.0, 25.25])
+def test_a_score_that_is_noticed_a_little_late(seen, first):
+    """比分挡住了一会儿：离下一回合只剩一两秒才看见的，往前挪到还剩 6 秒。这一回合还没数完的那几秒不能算进去"""
+    for old in [], [(20.0, 6, 6.75)]:
+        assert play([seen], [*old, (26.8, first, 25)], {26.75: 90}) == [(20.5, 26.5)]
+
+
+@pytest.mark.parametrize("seen, count, jumps, want", [
+    (40.0, (26.8, 29, 25), {26.75: 90}, (20.5, 26.5)),       # 早就是下一回合了，看见过它是什么时候开始的
+    (40.0, (26.8, 44, 40), {26.75: 90}, (20.5, 26.5)),
+    (45.0, (26.8, 44, 40), {26.75: 90}, (20.5, 26.5)),       # 只剩 26 秒了，看不出来是从 0:44 数下来的，也知道
+    (10.0, (0.0, 20, 15), {}, (-15.5, -9.5)),                # 录像一开始就在下一回合里：从计时器往回算
+])
+def test_a_score_that_is_noticed_in_the_next_round(seen, count, jumps, want):
+    (end, until), = play([seen], [count], jumps)
+    assert abs(end - want[0]) < .8 and abs(until - want[1]) < .8
+
+
+def test_the_last_seconds_before_the_end_are_no_new_round():
+    """刚分出输赢，计时器在数最后 7 秒：不是下一回合"""
+    assert play([20.0], [(19.0, 8, 8), (26.8, 29, 25)], {26.75: 90}) == [(20.0, 26.5)]
+
+
+def test_he_looks_at_something_else():
+    """下一回合开始以前切出去看网页、开菜单了：那一段和坏画面一样绕开。画面还在动的是天太亮，比分看不清"""
+    def away(*gone, much=50, still=1.0, more=(), **kw):
+        rounds, out = aftermath([20.0], [(26.8, 29, 25)], {26.75: 90, **{a: much for a, _ in gone}}, hidden=[*gone, *more],
+                                still=[(a + .25, a + .25 + still * (b - a - .25)) for a, b in gone], **kw)
+        assert rounds == [(20.0, 26.5)]
+        return out
+    assert away((23.0, 26.75)) == [(22.5, 26.5)]             # 最后一张上已经盖着切换窗口的小图了，再往前一张
+    assert away((17.0, 26.75)) == [(16.5, 26.5)]             # 还没分出输赢就切出去了
+    assert away((17.0, 20.0)) == []                          # 分出输赢以前就回来了的不管
+    assert away((23.0, 25.0)) == [(22.5, 25.0)] and away((23.0, 24.25)) == [(22.5, 24.25)]         # 看了一会儿，又回来了
+    assert away((21.0, 22.5), (24.0, 26.75)) == [(20.5, 22.5), (23.5, 26.5)]
+    assert away((23.0, 24.0)) == away((26.5, 26.75)) == away((23.0, 26.75), much=20) == []         # 只有一眨眼的，画面慢慢变的不算
+    assert away((26.25, 26.75)) == [(25.75, 26.5)]           # 快开始了才切出去、没再回来的
+    assert away((23.0, 26.75), still=.6) == [(22.5, 26.5)] and away((23.0, 26.75), still=.4) == []
+    after = [(26.75, 80)]
+    assert away((23.0, 26.75), points=13, more=after) == []                                        # 打完整场的，放 VICTORY 时也看不见比分，后来也没有
+    assert away((23.0, 26.75), points=13) == away((23.0, 26.75), points=12, more=after) == [(22.5, 26.5)]         # 加时赛还没完
+
+
+def test_which_pictures_are_still():
+    """网页一点都不动；菜单后面的游戏还在动，可是暗下来了。画面亮着、只是站在那里没怎么动的，不算"""
+    def one(light, by):
+        a = np.full((2, 9, 16, 3), light, np.float32)
+        change, still = clock.changes(np.concatenate([a, a[:1] + by]))
+        assert change.tolist() == [0, by, 0] and still[0]
+        return still[1]
+    assert one(240, .5) and one(30, 5) and not one(90, 5) and not one(30, 12)
+
+
+def test_a_recording_where_the_score_was_hidden(tmp_path, place):
+    """比分 20 秒才看得见，计时器已经在数下一回合：其实 11 秒左右就分出输赢了"""
+    p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 1tap.mp4"), 28, [10.0], scores=[(0, 6, 2), (20, 7, 2)],
+                       clock=[(17.25, 29, 8)], moved=[17.25])
+    r, _ = scan.load(p, place.store, place.work)
+    assert 10.5 < r["changes"][0] < 11.5 and 16.7 < r["until"][0] < 17.3
+
+
+def test_modes_without_rounds_have_no_next_round(tmp_path, place):
+    p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 14, [6.0, 8.0], scores=[(0, None, None)],
+                       clock=[(1.0, 40, 12)])
+    r, _ = scan.load(p, place.store, place.work)
+    assert (r["won"], r["until"], r["away"]) == (None, [], [])
