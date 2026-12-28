@@ -120,7 +120,7 @@ def noisy(segs, loud):
 def calm(stop, go, t, keys, loud, middle, kills, deaths):
     """中间要剪掉从 stop 到 go。两头都挪到平静的时候：声音停了，没在放技能，有人在说话的说完了，
     又挪得不远，最多多留 t["calm"] 秒。
-    剪在哪里都不平静、中间又没多长的，就不剪了。
+    剪在哪里都不平静、中间又没多长的，就不剪了；中间自己死过的一定剪，那是在等重生，或者是队友的视角。
     提前剪的最多早半秒，也不会早过到那次击杀的一半；自己死了的不多等。
     loud 是每 0.1 秒有多响；middle 是 [(剪在里面和再响几分贝一样不好, 哪几段 [(从, 到)])]。返回新的 (stop, go)，不剪的两个一样"""
     def places(at, first, last, ending):
@@ -129,10 +129,11 @@ def calm(stop, go, t, keys, loud, middle, kills, deaths):
                 bad for bad, spans in middle if any(x < k < y for x, y in spans)), k
     last, first = max((k for k in kills if k <= stop), default=stop), min((k for k in kills if k >= go), default=go)
     late = min([stop + t["calm"]] + [max(d + t["died"], stop) for d in deaths if d > last - .5])
+    gone = any(last - .5 < d < first for d in deaths)
     starts = list(places(go, go - t["calm"], min(go + .5, (go + first) / 2), False))
     bad, x, y = min(((p + q, x, y) for p, x in places(stop, max(stop - .5, (stop + last) / 2), late, True)
                      for q, y in starts if y - x > t["min_skip"]), default=(0, stop, go))
-    return (x, y) if bad < WORTH * (go - stop) else (go, go)
+    return (x, y) if gone or bad < WORTH * (go - stop) else (go, go)
 
 
 def around(kills, t, short, changes, damaged, deaths=(), won=(), fired=(), whole=()):
