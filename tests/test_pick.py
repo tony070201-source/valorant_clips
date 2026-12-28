@@ -163,13 +163,12 @@ def test_several_scenes_in_one_recording():
 
 
 def test_every_round_is_a_clip_of_its_own():
-    """中间没看到一回合结束的，放在一起；没有回合的模式也一样"""
+    """中间没看到一回合结束的，放在一起"""
     a = [kill(5), kill(10), kill(15, number=3), kill(20, number=4)]
     b = [kill(t, number=n) for t, n in ((45, 0), (50, 0), (55, 3), (60, 4))]
     late = [kill(170, **TAP), kill(120, degrees=40, speed=500, fired=1)][::-1]                     # 后一下离前一下不到 100 秒
     assert clips(a + b, changes=[30.0]) == [["4k"], ["4k"]] and clips(a + b) == [["4k", "4k"]]
     assert clips(a + b + late, changes=[30.0, 90.0]) == [["4k"], ["4k"], ["flick", "1tap"]]
-    assert clips(a + b + late, changes=[30.0, 90.0], won=None) == [["4k", "4k", "flick", "1tap"]]
     alone = [kill(40, **TAP)]                                 # 中间那一回合只有单独的一下，不要；两边还是分开
     assert clips(a + alone + late, changes=[30.0, 90.0]) == [["4k"], ["flick", "1tap"]]
 
@@ -290,6 +289,32 @@ def test_died_with_the_ultimate_in_hand():
 def test_three_ordinary_kills_with_a_won_duel_at_the_end():
     a = slow(2) + [kill(50, number=3, alive=(1, 1))]
     assert kinds(a, changes=[52.0], won=[52.0]) == ["3k"] and kinds(a) == [] and kinds(a, changes=[52.0]) == []
+
+
+HARD = dict(degrees=40, speed=500, fired=1)
+
+
+@pytest.mark.parametrize("kills, found", [
+    (slow(3) + [kill(80, number=4), kill(100, number=5)], []),                      # 死斗里一直打，凑够几杀很平常
+    ([kill(10, alive=(1, 1)), kill(12), kill(14, number=3), kill(16, number=4)], []),        # 连着打的，“残局”，也一样
+    ([kill(10), kill(20, **HARD), kill(30), kill(130, **TAP)], ["flick", "1tap"]),            # 只要难打的那几下，放在一个成品里
+    ([kill(10, first=9.5, fired=4), kill(13, first=9.5, fired=20), kill(80, gun="operator", foe=Foe(.2, 30, 40, 5, None))], ["transfer", "snipe"]),
+])
+def test_modes_without_rounds_keep_only_what_is_hard(kills, found):
+    """死斗这些没有回合的模式，和平时单独的几下一样看，每一下只剪几秒"""
+    assert clips(kills, won=None) == [found] * bool(found)
+    assert all(s.short for c in pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, kills, [], CONF, None) for s in c)
+
+
+def test_a_named_recording_without_rounds():
+    """改过名的死斗也只要难打的那几下。名字里写了几杀的，还是找那一回合；一下难打的都没有的，照样剪最后一回合，不会什么都没有"""
+    def found(name, kills, **more):
+        return [[(s.kind, s.short) for s in c] for c in pick.scenes("Valorant 2026.01.01 " + name, True, kills, [], CONF, None, **more)]
+    plain = slow(3) + [kill(70, number=4)]
+    some = plain + [kill(80, number=5, **HARD)]
+    assert found("deathmatch flick", some) == [[("flick", True)]] and found("deathmatch 5k", some) == [[("5k", False)]]
+    assert found("deathmatch", plain) == [[("4k", False)]] and found("deathmatch", [kill(9)]) == [[("1k", True)]]
+    assert found("deathmatch flick", some, damaged=[(75.0, 85.0)]) == [[("5k", False)]]       # 难打的那一下在坏画面里，剪不了
 
 
 def test_a_named_recording_follows_its_name():
