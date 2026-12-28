@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""接口处等不到安静的（见 cutter.calm），声音先弱下去再起来，不会突然掐断。
+"""接口处等不到安静的（见 cutter.calm），声音先弱下去再起来；整个成品停的时候还很响的，也弱下去。都不会突然掐断。
 
 成品是原样拼起来的，没有重新编码，这里也不是整条声音重来，只换接口前后加起来半秒多的那一点。
 录像里的声音是 AAC，一小包一小包的，一包大约 1/47 秒：把接口那三十来包解开，调小，重新编码，写回原来的位置。
@@ -71,13 +71,16 @@ def fill(packet, size):
 
 
 def quieter(sound, when, at, down):
-    """一条声音：sound 是每一小包，when 是每一包从第几秒开始。第 at 秒是接口，前面 down 秒弱下去，后面再起来。
+    """一条声音：sound 是每一小包，when 是每一包从第几秒开始。第 at 秒是接口，前面 down 秒弱下去，后面再起来；
+    at 在最后的是结尾，弱下去就完了。
     返回 (换掉的从第几包起, 换成哪几包, 到第几包为止要解开来核对, 应该听到的)，做不到的是 None"""
     rate, channels = RATES[min(sound[0][2] >> 2 & 15, 12)], (sound[0][2] & 1) << 2 | sound[0][3] >> 6
     step = BLOCK / rate
     join = int(np.searchsorted(np.add(when, step / 2), at))              # 接口后面的第一包，见 cutter.only_inside
     a, b = join - int(np.ceil(down / step)) - 1, join + int(np.ceil(BACK * down / step)) + 2
-    first, last = a - 2 * EDGE, b + EDGE
+    if b > len(sound):                                       # 结尾。最后一包常常差不多是空的，不用换
+        b = len(sound) - (len(sound[-1]) - 7 < SHORT)
+    first, last = a - 2 * EDGE, min(b + EDGE, len(sound))
     if len(when) != len(sound) or first < 0 or not 0 < channels < 7:      # 写着 7 的是八个声道，写着 0 的不知道几个
         return None
     if min(len(x) - 7 for x in sound[a:b]) < SHORT:
@@ -88,8 +91,9 @@ def quieter(sound, when, at, down):
     t = (np.arange(len(heard)) / BLOCK + first - join) * step             # 每个采样离接口几秒
     want = np.maximum(np.interp(t, [-down, 0, step, step + BACK * down], [1, 0, 0, 1]), FAINT)[:, None] * heard
     want = want[EDGE * BLOCK:]
+    more = np.zeros((EDGE * BLOCK, channels), want.dtype)                 # 结尾后面没有了，垫一点没声音的，编码器才放得出最后几包
     for kbps in KBPS:
-        new = [x[7:] for x in encode(want, rate, kbps)[EDGE:EDGE + b - a]]
+        new = [x[7:] for x in encode(np.concatenate([want, more]), rate, kbps)[EDGE:EDGE + b - a]]
         if len(new) == b - a and all(len(x) <= len(y) - 7 for x, y in zip(new, sound[a:b])):
             return a, [fill(x, len(y) - 7) for x, y in zip(new, sound[a:b])], last, want
     return None
@@ -111,7 +115,7 @@ def write(clip, sound, first, new):
 
 
 def soften(clip, at, down):
-    """成品第 at 秒是个接口：声音在前面 down 秒里弱下去，后面再起来。有几条声音就都做。
+    """成品第 at 秒是个接口，或者就是结尾：声音在前面 down 秒里弱下去，后面再起来。有几条声音就都做。
     返回做成了没有。没做成的那一条，一个字节都不变。接口旁边本来就没声音的那一条（比如单独录的、静音的麦克风）不用做"""
     track, done, at = 0, True, at + reader.begins(clip)
     while True:

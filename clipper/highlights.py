@@ -55,7 +55,7 @@ def check(clip, path, info, segs):
 
 
 def polish(clip, path, r, segs, down):
-    """拼好、还没正式放过去的成品：还是很响的接口，声音弱下去再起来，然后检查。返回有几处没能渐弱"""
+    """拼好、还没正式放过去的成品：还是很响的接口和结尾，声音用 down 秒弱下去（0 就不要渐弱），然后检查。返回有几处没能渐弱"""
     hard = [at for at in cutter.noisy(segs, r["loud"]) if down and not fade.soften(clip, at, down)]
     check(clip, path, r["info"], segs)
     return len(hard)
