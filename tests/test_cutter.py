@@ -356,7 +356,7 @@ def test_a_single_kill_is_cut_very_short():
 
 @pytest.mark.parametrize("talk, died, stop", [
     ([(21.0, 24.5)], [], 24.5), ([(21.0, 25.0)], [], 25.0), ([(18.0, 23.5), (24.0, 24.5)], [], 23.5),
-    ([(21.0, 28.0)], [], 28.0), ([(21.0, 28.25)], [], 23.0),  # 5 秒还说不完的，等也没用，见 test_somebody_who_talks_on_and_on
+    ([(21.0, 28.0)], [], 28.0), ([(21.0, 28.25)], [], 25.5),  # 5 秒还说不完的，等一半，见 test_somebody_who_talks_on_and_on
     ([(21.0, 22.75)], [], 23.0), ([(23.5, 24.5)], [], 23.0), ([], [], 23.0),        # 停下来的时候没人在说话
     ([(21.0, 25.0)], [20.25], 23.75), ([(21.0, 25.0)], [20.1], 23.75), ([(21.0, 25.0)], [19.75], 23.25), ([(21.0, 25.0)], [19.0], 25.0), ([(21.0, 25.0)], [22.0], 25.0),     # 死了的，最多到死后 3.5 秒
 ])
@@ -373,7 +373,7 @@ def test_five_seconds_are_the_most():
 
 
 @pytest.mark.parametrize("talk, died, won, stop", [
-    ([(25.0, 27.5)], [], [], 27.5), ([(25.0, 31.0)], [], [], 31.0), ([(25.0, 50.0)], [], [], 26.0),
+    ([(25.0, 27.5)], [], [], 27.5), ([(25.0, 31.0)], [], [], 31.0), ([(25.0, 50.0)], [], [], 28.5),
     ([(21.0, 25.0)], [], [], 26.0), ([(26.5, 27.0)], [], [], 26.0),               # 停下来的时候没人在说话
     ([(25.0, 28.0)], [23.0], [], 26.5), ([(25.0, 28.0)], [21.0], [], 24.5),       # 自己死了的，还是死后 3.5 秒就停
     ([(25.0, 28.0)], [17.0], [], 28.0),                                           # 最后一杀以前死过的（又被救起来了），不算
@@ -381,7 +381,7 @@ def test_five_seconds_are_the_most():
     ([(26.0, 33.0)], [21.0], [23.0], 29.75),                                      # 可是不为了等他跟进下一回合
 ])
 def test_the_end_of_every_clip_waits_for_the_sentence(talk, died, won, stop):
-    """不止一杀的也一样：停下来的时候有人说到一半，最多再等 5 秒"""
+    """不止一杀的也一样：停下来的时候有人说到一半，最多再等 5 秒。说个不停的，也等他一半"""
     assert cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(*won), won=won, deaths=died, talk=talk) == [[10.0, stop]]
 
 
@@ -466,14 +466,14 @@ def test_the_end_does_not_move_into_gunfire():
 
 
 def test_somebody_who_talks_on_and_on():
-    """等了 5 秒还没说完的：那 5 秒里哪里最安静，就停在哪里，也不会只闪一下下一回合"""
+    """等了 5 秒还没说完的：后一半里哪里安静就停在哪里。一点都不等，就听不到他们在惊呼了"""
     def stop(*calm, single=False, end=80.0, level=-13):
         loud = [level if any(a <= i / 10 < b for a, b in calm) else 0 for i in range(800)]
         return cutter.segments([([20.0], single)], KEYS, end, {} if single else over(23.0), talk=[(21.0, 60.0)], loud=loud)[-1][1]
     assert stop((32.0, 32.3)) == 32.3 and stop((32.0, 32.3), (33.0, 33.5)) == 32.3
-    assert stop() == stop((34.5, 35.0)) == stop((29.9, 30.6)) == 29.75       # 哪里都一样响，就不等了；太晚的、刚换过去的都不行
-    assert stop((34.0, 34.3), level=-13) == 29.75 and stop((34.0, 34.3), level=-14) == 34.3      # 越往后，要越安静才值得
-    assert stop((25.0, 25.3), single=True) == 25.3 and stop(single=True) == 23.0
+    assert stop() == stop((34.5, 35.0)) == stop((29.4, 32.0)) == 32.25        # 哪里都一样响，就等一半；太晚的、太早的都不行
+    assert stop((34.0, 34.3), level=-6) == 32.25 and stop((34.0, 34.3), level=-7) == 34.3        # 越往后，要越安静才值得
+    assert stop((26.0, 26.3), single=True) == 26.3 and stop((25.0, 25.3), single=True) == stop(single=True) == 25.5
     assert stop((25.0, 25.3), single=True, end=27.0) == 27.0                 # 录像先完了的，放到录像结尾
 
 

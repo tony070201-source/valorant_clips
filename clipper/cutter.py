@@ -129,7 +129,7 @@ def noisy(segs, loud):
 def settle(b, stop, t, most, loud, talk, rounds):
     """整个成品停在第 b 秒，可是那时还很响（比如还在开枪），或者等了 t["talk"] 秒，那个人还没说完。返回改成停在第几秒，最晚 most。
 
-    都从本来要停的第 stop 秒往后找，不要太晚，也不要在下一回合里只闪一下。说个不停的，在这几秒里挑一个安静一点的地方。
+    都从本来要停的第 stop 秒往后找，不要太晚，也不要在下一回合里只闪一下。说个不停的，在后一半时间里挑一个安静一点的地方。
     很响的，找一个静下来了、也没有人话说到一半的时候，找不到就还是 b；响的是有人说话、正好说完了的，不用找。"""
     def halfway(k):
         return any(x < k < y for x, y in talk)
@@ -140,7 +140,8 @@ def settle(b, stop, t, most, loud, talk, rounds):
     on = b >= stop + t["talk"] - .01 and halfway(b)
     if not on and (ends_at(loud, b) <= SUDDEN or any(abs(y - b) < .31 and finished(max(y, b)) for _, y in talk)):
         return b
-    places = [stop] + [k / 10 for k in range(int(np.ceil(stop * 10)), int(most * 10) + 1)]
+    first = stop + t["talk"] / 2 if on else stop
+    places = [first] + [k / 10 for k in range(int(np.ceil(first * 10)), int(most * 10) + 1)]
     places = [k for k in places if k <= most and (on or ends_at(loud, k) <= SOFT and not halfway(k)) and
               not any(until < k < until + FLASH for until in rounds.values())]
     return min(places, key=lambda k: max(ends_at(loud, k) - QUIET, 0) + WORTH * (k - stop), default=b)
