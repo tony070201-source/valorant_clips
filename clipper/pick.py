@@ -158,12 +158,14 @@ def special(kills, conf):
 # ---------------------------------------------------------------- 一个录像
 def few(kills, conf):
     """单独的几下：一枪双杀、扫射转移，剩下的一杀一杀看"""
-    found, used = [], []
+    found = []
     for a, b in zip(kills, kills[1:]):
         kind = "collateral" if collateral(a, b) else "transfer" if transfer(a, b) else ""
-        if kind:
+        if kind and found and found[-1].kills[-1] is a:
+            found[-1].kills.append(b)                       # 一口气打死了三个的，是一处
+        elif kind:
             found.append(Scene(kind, [a, b], True))
-            used += [a, b]
+    used = [k for s in found for k in s.kills]
     return found + [Scene(single(k, conf), [k], True) for k in kills if k not in used and single(k, conf)]
 
 

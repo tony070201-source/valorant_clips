@@ -313,13 +313,22 @@ def test_modes_without_rounds_keep_only_the_last_hard_one(kills, found):
     assert all(s.short for c in pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, kills, [], CONF, None) for s in c)
 
 
+def test_three_in_one_spray_belong_together():
+    """一梭子扫死三个的是一处，不能只留下后面两个"""
+    spray = [kill(10, first=9.0, fired=5), kill(13.4, first=9.0, fired=45), kill(15.5, first=9.0, fired=70)]
+    for found, more in (["flick", "transfer"], dict(leftovers=True)), (["transfer"], {}):
+        (one,) = pick.scenes("Valorant 2026.01.01 - 10.00.00.01.DVR", False, [kill(2, **HARD)] + spray, [], dict(CONF, **more), None)
+        assert [s.kind for s in one] == found and [k.time for k in one[-1].kills] == [10, 13.4, 15.5]
+
+
 def test_a_named_recording_without_rounds():
-    """改过名的死斗也只要难打的那几下。名字里写了几杀的，还是找那一回合；一下难打的都没有的，照样剪最后一回合，不会什么都没有"""
+    """改过名的死斗也只要最后那一下难打的。名字里写了几杀的，还是找那一回合；一下难打的都没有的，照样剪最后一回合，不会什么都没有"""
     def found(name, kills, **more):
         return [[(s.kind, s.short) for s in c] for c in pick.scenes("Valorant 2026.01.01 " + name, True, kills, [], CONF, None, **more)]
     plain = slow(3) + [kill(70, number=4)]
     some = plain + [kill(80, number=5, **HARD)]
     assert found("deathmatch flick", some) == [[("flick", True)]] and found("deathmatch 5k", some) == [[("5k", False)]]
+    assert found("deathmatch flick", some + [kill(90, number=6, **TAP)]) == [[("1tap", True)]]
     assert found("deathmatch", plain) == [[("4k", False)]] and found("deathmatch", [kill(9)]) == [[("1k", True)]]
     assert found("deathmatch flick", some, damaged=[(75.0, 85.0)]) == [[("5k", False)]]       # 难打的那一下在坏画面里，剪不了
 
