@@ -461,6 +461,14 @@ def test_the_line_of_the_game_is_not_waited_for():
     assert stop(29.75, (27.0, 29.5), (29.5, 33.0)) == 33.0 and stop(29.75, (28.0, 30.4), (30.5, 34.0)) == 34.1          # 说得太久，不像是游戏的台词
 
 
+def test_the_end_does_not_move_into_gunfire():
+    """结尾往后靠到关键帧，正好停在枪声里的，不靠：本来要停的时候并不响"""
+    far, shots = np.arange(0, 80, 2.0), quiet_except((27.0, 31.0), rest=-8)
+    assert cutter.segments([([20.5], False)], far, 80.0, loud=shots) == [[14.0, 26.5]]
+    assert cutter.segments([([20.5], False)], far, 80.0, loud=quiet_except((29.0, 31.0), rest=-8)) == [[14.0, 28.0]]
+    assert cutter.segments([([16.0, 20.0], False)], np.arange(.37, 80, .5), 80.0, deaths=[21.0], loud=quiet_except((24.6, 40.0), rest=-8))[-1][1] == 24.5
+
+
 def test_somebody_who_talks_on_and_on():
     """等了 5 秒还没说完的：那 5 秒里哪里最安静，就停在哪里，也不会只闪一下下一回合"""
     def stop(*calm, single=False, end=80.0, level=-13):

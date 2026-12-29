@@ -231,9 +231,9 @@ def segments(scenes, keys, end, rounds={}, damaged=(), timing=TIMING, deaths=(),
             a = float(next(iter(keys[keys > want]), end))
         b = min(b, end)
         nxt = keys[keys >= b]
-        into = any(max(b, x) < min(nxt[0], y) for x, y in outside) if len(nxt) else True
-        if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面、下一回合和下一句话，也不能多等
-            b = float(nxt[0])
+        if len(nxt) and nxt[0] - b <= 2.2 and not any(max(b, x) < min(nxt[0], y) for x, y in outside) and (
+                i < len(segs) or ends_at(loud, nxt[0]) <= SUDDEN):
+            b = float(nxt[0])                               # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面、下一回合和下一句话，也不能多等到正响的时候
         if i == len(segs):
             most = min([stop + timing["talk"], late, end] + [x for x, _ in damaged if x >= stop])
             b = settle(b, stop, timing, most, loud, talk, rounds)
