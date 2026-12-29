@@ -78,12 +78,26 @@ def test_the_clock_must_be_counting():
         assert len(clock.begins(np.arange(0, 60, STEP), left, np.full(240, 5.0))) == 1            # 一个回合只有一次
 
 
+def test_he_comes_back_after_the_next_round_began():
+    """切出去了，下一回合开始了两秒才切回来：切回来那一下变得更多，可是照计时器算，26.75 秒就开始了"""
+    assert play([20.0], [(28.8, 27, 25)], {26.75: 40, 28.75: 90}) == [(20.0, 26.5)]
+    assert play([20.0], [(27.3, 28, 25)], {26.75: 40}) == [(20.0, 26.5)]
+
+
 def test_only_the_picture_can_be_seen():
     """计时器看不清，或者打完整场没有下一回合的：画面整个换掉那一下。太早的是自己转头，太晚的不等。什么都看不出来的当成 6.5 秒"""
     assert play([20.0], jumps={28.25: 40}) == [(20.0, 28.0)]
     assert play([20.0], jumps={22.0: 99, 27.0: 30, 28.25: 40}) == [(20.0, 26.75)]
     assert play([20.0], jumps={25.5: 99}) == play([20.0], jumps={30.5: 99}) == play([20.0], jumps={27.0: 20}) == [(20.0, 26.5)]
     assert play([78.0]) == [(78.0, 84.5)]                    # 录像先完了：剪的时候自然停在录像结尾
+
+
+def test_the_clock_of_this_round_is_still_counting():
+    """画面闪了一下，可是计时器还在数这一回合剩下的几秒：还没换。回到出生点以后，0:00 会多停一张小图"""
+    own = [(20.6, 6, 7)]                                     # 最后一次看见 0:00 是 27.5 秒
+    assert play([20.0], own, {26.25: 99, 27.75: 40}) == [(20.0, 27.5)]
+    assert play([20.0], own, {27.25: 40}) == [(20.0, 27.0)] and play([20.0], own, {27.0: 40}) == play([20.0], own)
+    assert abs(play([20.0], own)[0][1] - 27.2) < .1          # 没看出来画面是什么时候换的
 
 
 @pytest.mark.parametrize("first", [29, 44])
@@ -99,6 +113,7 @@ def test_a_score_that_is_noticed_a_little_late(seen, first):
     (40.0, (26.8, 44, 40), {26.75: 90}, (20.5, 26.5)),
     (45.0, (26.8, 44, 40), {26.75: 90}, (20.5, 26.5)),       # 只剩 26 秒了，看不出来是从 0:44 数下来的，也知道
     (10.0, (0.0, 20, 15), {}, (-15.5, -9.5)),                # 录像一开始就在下一回合里：从计时器往回算
+    (10.0, (0.0, 40, 38), {}, (-10.5, -4.5)),                # 还剩 30 秒以上的，一定是从 0:44 数下来的
 ])
 def test_a_score_that_is_noticed_in_the_next_round(seen, count, jumps, want):
     (end, until), = play([seen], [count], jumps)

@@ -16,6 +16,7 @@ SURE = .6                       # 多像才算。量过三十万张小图，这�
 BUY, SWAP = 29.6, 44.6          # 从回到出生点到计时器数完有几秒，换边的时候长一点
 WALK, USUAL, LATEST = 6.0, 6.5, 9.6     # 从分出输赢到回到出生点：最少、看不清的时候当成、最多几秒
 JUMP, AWAY = 25, 35             # 前后两张小图差这么多，是换了地方；差得更多，可能是切出去了
+OLD = .35                       # 回到出生点以后，计时器还停在上一回合的 0:00，最多这么久。量过的 632 次里最久 0.26 秒
 
 
 def strokes(img):
@@ -75,7 +76,7 @@ def begins(ts, left, change):
     """每个新回合开始以前的最后一张是第几张。
 
     计时器读到刚开始数的那几秒，前面不是一路数下来的，后面接着往下数，这时候已经在出生点了；
-    再往前找画面整个换掉的那一下。"""
+    再往前找画面整个换掉的那一下。照计时器往回算，那时早就开始了的，是从别的窗口切回来，不是换回合。"""
     out = []
     for j in np.flatnonzero(np.isin(left, (27, 28, 29, 42, 43, 44))):
         near = np.flatnonzero((np.abs(ts - ts[j]) <= 3) & (left >= 0))
@@ -84,7 +85,8 @@ def begins(ts, left, change):
         if out and ts[j] - ts[out[-1]] < 20 or (fits < j).any() or (fits > j).sum() < max(3, .7 * after) or len(set(left[fits])) < 2:
             continue
         late = (29 if left[j] < 30 else 44) - left[j]       # 读到的时候已经数了几秒
-        before = [i for i in range(j) if ts[j] - ts[i + 1] < .65 + late]
+        began = np.median(ts[fits] + left[fits]) - (BUY if left[j] < 30 else SWAP)
+        before = [i for i in range(j) if ts[j] - ts[i + 1] < .65 + late and ts[i + 1] < began + 1]
         if before:
             out.append(next(i for i in before if change[i] >= .6 * change[before].max()))
     return out
@@ -122,7 +124,9 @@ def aftermath(ts, ends, left, change, still, seen, points):
             start = next((s for s in starts if end <= s <= end + LATEST), None)
         until = start
         if start is None:                                           # 天太亮看不清计时器的、打完整场的，只看画面
-            until = next((float(ts[i]) for i in after if ts[i] >= end + 5.8 and change[i] >= JUMP), end + USUAL)
+            own = float(ts[after][(left[after] >= 0) & (left[after] < 8)].max(initial=end))             # 最后看见这一回合的计时器，是第几秒
+            until = next((float(ts[i]) for i in after if ts[i] >= end + 5.8 and change[i] >= JUMP and own - ts[i + 1] < OLD),
+                         max(own - OLD, end + USUAL))
         over = end if start is None else min(end, start - WALK)
         again = seen[(ts > until) & (ts < until + 40)].sum() > 5    # 后来又看得见比分，这一场还没完
         if again or points[after].max(initial=-1) < 13:             # 打完整场的，放 VICTORY 的时候比分也看不见
