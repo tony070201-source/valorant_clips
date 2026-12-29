@@ -72,6 +72,7 @@ def test_the_clock_must_be_counting():
     """像 0:29 的，停在那里不动、后面没接着往下数，或者是从 0:35 一路数下来的，都不是新的回合"""
     for counts in [(23.0, 29, 1)], [(23.0, 29, 2), (25.0, 12, 5)], [(23.5, 35, 20)]:
         assert play([20.0], counts, {23.0: 90}) == [(20.0, 26.5)]
+    assert play([20.0], [(28.0, 28, .5)], {26.75: 40}) == [(20.0, 26.5)]                    # 只看清了一眼的，也不是这一回合还在数
     once = np.r_[np.full(40, -1), 29 - np.arange(100) // 4, np.full(100, -1)]
     swap = np.r_[np.full(40, -1), 44 - np.arange(20) // 4, np.full(40, -1), 29 - np.arange(100) // 4, np.full(40, -1)]          # 从 0:44 数到 0:29，中间没看清
     for left in once, swap:
@@ -109,6 +110,12 @@ def test_the_clock_of_this_round_is_still_counting():
     assert play([20.0], own, {26.25: 99, 27.75: 40}) == [(20.0, 27.5)]
     assert play([20.0], own, {27.25: 40}) == [(20.0, 27.0)] and play([20.0], own, {27.0: 40}) == play([20.0], own)
     assert abs(play([20.0], own)[0][1] - 27.2) < .1          # 没看出来画面是什么时候换的
+
+
+def test_a_number_seen_only_once_is_not_the_clock():
+    """回到出生点以后有一张看错了，像是 0:05：这一回合还是早就完了。接着两张都是的，才是真的还没完"""
+    for counts, until in ((), 26.5), ([(29.0, 5, .25)], 26.5), ([(29.0, 5, .5)], 28.9):
+        assert abs(play([20.0], [(20.6, 6, 6), *counts], {26.75: 40})[0][1] - until) < .01
 
 
 def test_a_recording_that_ends_soon_after_the_next_round_began():

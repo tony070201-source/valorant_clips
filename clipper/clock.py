@@ -118,6 +118,8 @@ def aftermath(ts, ends, left, change, still, mine, theirs):
     both, top = (mine >= 0) & (theirs >= 0), np.maximum(mine, theirs)
     seen, halfway = both | (left >= 0), both & np.isin(mine + theirs, (12, 24))        # 打了 12 回合换边，打了 24 回合开始加时
     starts, out, away = [float(ts[i]) for i in begins(ts, left, change, halfway)], [], []
+    old = np.pad((left >= 0) & (left < 8), 1)                                   # 上一回合剩下的几秒。前后两张都不是的，是看错了
+    old = old[1:-1] & (old[:-2] | old[2:])
     for end in ends:
         soon = np.flatnonzero((ts > end) & (ts < end + 3.2) & (left >= 8) & (left < 45))
         after = np.flatnonzero((ts > end - .1) & (ts < end + LATEST))
@@ -129,7 +131,7 @@ def aftermath(ts, ends, left, change, still, mine, theirs):
             start = next((s for s in starts if end <= s <= end + LATEST), None)
         until = start
         if start is None:                                           # 天太亮看不清计时器的、打完整场的、录像先完了的，只看画面
-            own = float(ts[after][(left[after] >= 0) & (left[after] < 8)].max(initial=end))             # 最后看见这一回合的计时器，是第几秒
+            own = float(ts[after][old[after]].max(initial=end))     # 最后看见这一回合的计时器，是第几秒
             first = ts[-1] - own < .5 or ts[-1] <= end + LATEST and top[after].max(initial=-1) >= 13     # 录像先完了：计时器还在，或者正在放 VICTORY
             until = next((float(ts[i]) for i in after if ts[i] >= end + 5.8 and change[i] >= JUMP and own - ts[i + 1] < OLD),
                          end + LATEST if first else max(own - OLD, end + USUAL))
