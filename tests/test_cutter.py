@@ -498,6 +498,13 @@ def test_stops_soon_after_his_own_death(died, ends, stop):
     assert cutter.segments([([20.0], False)], KEYS, 80.0, over(ends), deaths=[died]) == [[14.0, stop]]
 
 
+def test_a_slow_win_is_a_win_before_he_dies():
+    """残局最后一杀 18 秒以后才赢，赢了以后才被炸死：不算死在这一回合里，照样等人说完"""
+    clutch = [([16.0, 20.0], False, [(20.0, 44.75)])]
+    for died, stop in (39.0, 47.5), (37.0, 44.75):
+        assert cutter.segments(clutch, KEYS, 80.0, over(38.0), won=[38.0], deaths=[died], talk=[(43.0, 47.5)])[-1][1] == stop
+
+
 @pytest.mark.parametrize("died, ends, stop", [
     (21.0, 24.25, 24.5), (21.0, 33.0, 24.5), (28.0, 29.0, 31.5), (28.0, 33.0, 31.5), (32.0, 34.0, 35.5),
     (21.0, 24.0, 27.5), (20.5, 21.0, 26.0),                   # 最后一杀以后 4 秒以内就赢了的

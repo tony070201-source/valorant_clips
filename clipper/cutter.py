@@ -71,7 +71,7 @@ def ending(last, t, rounds, deaths, won):
     自己死了的，再往后是队友的视角，死后 t["died"] 秒就停；死得太晚的，不等到他死。
     死了，可是刚杀完几秒就赢了的，留到看得清赢了，最晚等到下一回合开始以前。"""
     over, until = decided(last, rounds)
-    dead = died(last, over, deaths, won)
+    dead = died(last, decided(last, rounds, np.inf)[0], deaths, won)                        # 过了很久才赢的，赢了以后才死也不算死
     stop = max([last + t["last"]] + [over + 3.5] * (over < np.inf))
     if dead is None:
         return stop if over == np.inf else max(until, last + 1), np.inf
