@@ -443,9 +443,22 @@ def test_a_sentence_that_has_just_ended():
     """停的时候响的是有人说话，正好说完了：后面没声音，不算突然断掉，不用再放。说完了枪还在响的，放到静下来"""
     def stop(talk, *noisy):
         return cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(23.0), talk=[talk], loud=quiet_except(*noisy))[-1][1]
-    assert stop((27.0, 29.9), (28.0, 29.9)) == 29.75 and stop((27.0, 30.4), (28.0, 30.2)) == 30.4
+    assert stop((27.0, 29.9), (28.0, 29.9)) == stop((27.0, 29.85), (28.0, 29.9)) == 29.75 and stop((27.0, 30.4), (28.0, 30.2)) == 30.4
     assert stop((27.0, 29.9), (28.0, 32.0)) == stop((27.0, 30.4), (28.0, 32.0)) == 32.3
     assert stop((27.0, 29.5), (28.0, 29.7)) == 29.75 and stop((27.0, 29.4), (28.0, 29.7)) == 30.8          # 早就说完了的，响的是别的
+
+
+def test_the_line_of_the_game_is_not_waited_for():
+    """新回合一开始游戏自己的台词，就算很响，也不为了它放到下一回合里：队友刚说完、紧接着就是它的，停在队友说完的时候。
+    停下来以后才响的，成品里听不到"""
+    def stop(until, *talk, more=()):
+        return cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(23.0) if until == 29.75 else {23.0: until}, talk=talk,
+                               loud=quiet_except(*[(round(a, 1), round(b - .2, 1)) for a, b in talk], *more))[-1][1]
+    assert stop(29.75, (29.52, 31.0)) == 29.52 and stop(29.72, (29.74, 31.7)) == 29.72
+    assert stop(29.75, (27.0, 29.5), (29.5, 31.0)) == 29.5 and stop(29.75, (27.0, 29.9), (29.9, 31.4)) == 29.75
+    assert stop(29.72, (27.0, 29.9), (29.92, 31.7)) == 29.72
+    assert stop(29.75, (27.0, 29.5), (30.1, 31.4), more=[(29.3, 30.1)]) == 31.5             # 说完以后还有别的在响
+    assert stop(29.75, (27.0, 29.5), (29.5, 33.0)) == 33.0 and stop(29.75, (28.0, 30.4), (30.5, 34.0)) == 34.1          # 说得太久，不像是游戏的台词
 
 
 def test_somebody_who_talks_on_and_on():

@@ -114,6 +114,11 @@ def heard(loud, k, ending):
     return max(loud[max(i - 3, 0):i] if ending else loud[i:i + 3], default=QUIET)
 
 
+def ends_at(loud, k):
+    """整个成品停在第 k 秒，最后 0.3 秒有多响。停下来以后才响起来的，成品里听不到，不算"""
+    return heard(loud, round(float(k), 1), True)
+
+
 def noisy(segs, loud):
     """留下的几段里，哪些接口还是很响，最后是整个成品的结尾。返回的是在成品的第几秒"""
     out, at = [], 0.0
@@ -127,18 +132,22 @@ def noisy(segs, loud):
 def settle(b, stop, t, most, loud, talk, rounds):
     """整个成品停在第 b 秒，可是那时还很响（比如还在开枪），或者等了 t["talk"] 秒，那个人还没说完。返回改成停在第几秒，最晚 most。
 
-    都从本来要停的第 stop 秒往后找，不要太晚，也不要在下一回合里只闪一下。说个不停的，哪里最安静就停在哪里。
+    都从本来要停的第 stop 秒往后找，不要太晚，也不要在下一回合里只闪一下。说个不停的，在这几秒里挑一个安静一点的地方。
     很响的，找一个静下来了、也没有人话说到一半的时候，找不到就还是 b；响的是有人说话、正好说完了的，不用找。"""
     def halfway(k):
         return any(x < k < y for x, y in talk)
+
+    def finished(k):
+        """有人说到第 k 秒说完了：后面静下来了，或者接着就是新回合里游戏自己的台词"""
+        return heard(loud, np.ceil(k * 10) / 10, False) <= SUDDEN or any(
+            k - .01 < x < k + .3 and voice.opening(x, y - voice.TAIL, until) for x, y in talk for until in rounds.values())
     on = b >= stop + t["talk"] - .01 and halfway(b)
-    done = any(abs(y - b) < .31 and heard(loud, max(y, b), False) <= SUDDEN for _, y in talk)
-    if not on and (done or heard(loud, b, True) <= SUDDEN):
+    if not on and (ends_at(loud, b) <= SUDDEN or any(abs(y - b) < .31 and finished(max(y, b)) for _, y in talk)):
         return b
     places = [stop] + [k / 10 for k in range(int(np.ceil(stop * 10)), int(most * 10) + 1)]
-    places = [k for k in places if k <= most and (on or heard(loud, k, True) <= SOFT and not halfway(k)) and
+    places = [k for k in places if k <= most and (on or ends_at(loud, k) <= SOFT and not halfway(k)) and
               not any(until < k < until + FLASH for until in rounds.values())]
-    return min(places, key=lambda k: max(heard(loud, k, True) - QUIET, 0) + WORTH * (k - stop), default=b)
+    return min(places, key=lambda k: max(ends_at(loud, k) - QUIET, 0) + WORTH * (k - stop), default=b)
 
 
 def calm(stop, go, t, keys, loud, middle, kills, deaths):
