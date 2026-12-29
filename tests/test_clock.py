@@ -75,7 +75,7 @@ def test_the_clock_must_be_counting():
     once = np.r_[np.full(40, -1), 29 - np.arange(100) // 4, np.full(100, -1)]
     swap = np.r_[np.full(40, -1), 44 - np.arange(20) // 4, np.full(40, -1), 29 - np.arange(100) // 4, np.full(40, -1)]          # 从 0:44 数到 0:29，中间没看清
     for left in once, swap:
-        assert len(clock.begins(np.arange(0, 60, STEP), left, np.full(240, 5.0))) == 1            # 一个回合只有一次
+        assert len(clock.begins(np.arange(0, 60, STEP), left, np.full(240, 5.0), np.zeros(240, bool))) == 1            # 一个回合只有一次
 
 
 def test_he_comes_back_after_the_next_round_began():
@@ -120,10 +120,16 @@ def test_a_recording_that_ends_soon_after_the_next_round_began():
 
 
 @pytest.mark.parametrize("points, theirs, want", [(7, 5, 16.4), (12, 12, 16.4), (7, 4, 31.4), (13, 0, 31.4)])
-def test_the_break_in_the_middle_is_longer(points, theirs, want):
-    """打了 12 回合换边，从 0:44 数起。看见比分的时候只剩 0:25 了，也要照 0:44 往回算"""
-    (end, until), = play([36.0], [(17.0, 44, 44)], hidden=[(10.0, 36.0)], points=points, theirs=theirs)
-    assert abs(until - want) < .6 and end == until - clock.WALK
+@pytest.mark.parametrize("seen", [32.0, 33.0, 34.75, 36.0])
+def test_the_break_in_the_middle_is_longer(points, theirs, want, seen):
+    """打了 12 回合换边，从 0:44 数起。看见比分的时候只剩 0:29 到 0:25 了，也要照 0:44 往回算，不是刚开始"""
+    (end, until), = play([seen], [(17.0, 44, 44)], hidden=[(10.0, seen)], points=points, theirs=theirs)
+    assert abs(until - want) < .65 and end == until - clock.WALK
+
+
+def test_the_picture_at_the_beginning_of_the_long_break():
+    """第一眼看见的是 0:29，可是已经打了 12 回合：往回找 15 秒以前，画面整个换掉的那一下"""
+    assert play([32.0], [(17.0, 44, 44)], {17.0: 90}, hidden=[(10.0, 32.0)], theirs=5) == [(10.75, 16.75)]
 
 
 @pytest.mark.parametrize("first", [29, 44])

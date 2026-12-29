@@ -72,8 +72,8 @@ def changes(shown):
     return change, change < np.where(np.mean(shown, (1, 2, 3)) < 70, 8, 1)
 
 
-def begins(ts, left, change):
-    """每个新回合开始以前的最后一张是第几张。
+def begins(ts, left, change, halfway):
+    """每个新回合开始以前的最后一张是第几张。halfway 是哪几张上刚好打完了一半，那要从 0:44 数起。
 
     计时器读到刚开始数的那几秒，前面不是一路数下来的，后面接着往下数，这时候已经在出生点了；
     再往前找画面整个换掉的那一下。照计时器往回算，那时早就开始了的，是从别的窗口切回来，不是换回合。
@@ -86,8 +86,9 @@ def begins(ts, left, change):
         if out and ts[j] - ts[out[-1]] < 20 or (fits < j).any() or (fits > j).sum() < max(1 if soon else 3, .7 * after) or \
                 len(set(left[fits])) < 2 and not soon:
             continue
-        late = (29 if left[j] < 30 else 44) - left[j]       # 读到的时候已经数了几秒
-        began = np.median(ts[fits] + left[fits]) - (BUY if left[j] < 30 else SWAP)
+        long = left[j] >= 30 or halfway[j]
+        late = (44 if long else 29) - left[j]               # 读到的时候已经数了几秒
+        began = np.median(ts[fits] + left[fits]) - (SWAP if long else BUY)
         before = [i for i in range(j) if ts[j] - ts[i + 1] < .65 + late and ts[i + 1] < began + 1]
         if before:
             out.append(next(i for i in before if change[i] >= .6 * change[before].max()))
@@ -114,9 +115,9 @@ def aftermath(ts, ends, left, change, still, mine, theirs):
 
     ends 是比分变了的时刻，看到得晚了的会往前挪；left 是每个时间计时器上还剩几秒；change、still 见 changes；
     mine、theirs 是两边的比分，看不清的是 -1。"""
-    starts, out, away = [float(ts[i]) for i in begins(ts, left, change)], [], []
     both, top = (mine >= 0) & (theirs >= 0), np.maximum(mine, theirs)
     seen, halfway = both | (left >= 0), both & np.isin(mine + theirs, (12, 24))        # 打了 12 回合换边，打了 24 回合开始加时
+    starts, out, away = [float(ts[i]) for i in begins(ts, left, change, halfway)], [], []
     for end in ends:
         soon = np.flatnonzero((ts > end) & (ts < end + 3.2) & (left >= 8) & (left < 45))
         after = np.flatnonzero((ts > end - .1) & (ts < end + LATEST))
