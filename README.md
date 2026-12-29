@@ -11,7 +11,7 @@ Finds your own kills in Valorant recordings and cuts them into highlight clips a
 1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again. From the sound it keeps how loud it is in every tenth of a second, and when somebody [is talking](#hearing-speech).
 2. Find your own kills: the rows with a yellow outline in the kill feed, top right. A row stays for 4.75 seconds, moves up and may be hidden for a moment; it still counts once.
 3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the [score](#reading-the-score) at the top decides.
-4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name), and every round that has some becomes a clip of its own.
+4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. Two numbers, as in `4k+2k`, speak of two rounds, and each becomes a clip of its own. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name), and every round that has some becomes a clip of its own.
 5. Keep 6 seconds before each kill and 5.5 after it. After the last one the clip goes on until [the next round begins](#the-end-of-a-clip). Kills up to 10 seconds apart stay connected, so a fight feels continuous; if they are further apart, the [walking between them](#between-two-fights) is cut out at a calm moment. A clip of [a single kill](#a-single-kill) takes 6 seconds. Some things [stay in one piece](#what-stays-in-one-piece) for longer.
 6. Join the pieces at keyframes, without re-encoding, and fade the sound where a join or the end is still loud. Then read the finished clip once more. It gets its name only if the picture is whole and no piece has lost its end.
 
@@ -42,7 +42,7 @@ Looking at the pictures of each kill, all 24 one taps drawn at random and 34 of 
 
 After a kill the clip stays until 2 seconds after the last shot, which is also when the kill's own banner has gone, and it comes back 2 seconds before the first shot of the next fight. Shots less than 2 seconds apart belong to one fight, and a fight is shown to its end. Before this rule the clip always stayed for 5.5 seconds and came back 6 seconds before the next kill, and much of that was walking.
 
-The bullets left are read in every small picture, about four times a second. A smaller number than in the picture before means shots, unless the spare bullets beside it changed too: then it is another gun. The shots that killed are read from the 60 pictures a second around each kill. For 1,529 of the 1,557 kills in my clips the shots are known; the others were made with a knife or an ability, or the number was hidden. Around those the old 5.5 and 6 seconds are kept, because the program cannot tell when the fight began. To see whether anything is lost, I compared my health at the beginning and the end of the 269 stretches this leaves out: it fell in one of them.
+The bullets left are read in every small picture, about four times a second. A smaller number than in the picture before means shots, unless the spare bullets beside it changed too: then it is another gun. The shots that killed are read from the 60 pictures a second around each kill. For 1,531 of the 1,559 kills in my clips the shots are known; the others were made with a knife or an ability, or the number was hidden. Around those the old 5.5 and 6 seconds are kept, because the program cannot tell when the fight began. To see whether anything is lost, I compared my health at the beginning and the end of the 269 stretches this leaves out: it fell in one of them.
 
 If no more than 6 seconds could go, nothing is cut: a jump that short looks like a fault in the recording. Two kills only a little further apart also stay connected if there were more shots between them. In longer gaps such shots are left out. In 46 of the 53 gaps that have some my health did not fall: most of them go into smoke.
 
@@ -58,7 +58,7 @@ A clip of a single kill shows 3 seconds before it and 3 after it.
 
 If you are alive at the end of the round, you see all of it. The clip goes on to the last picture before [the next round begins](#reading-the-clock), which is usually 7 seconds after the round was decided. After the last round of a game that is when VICTORY or DEFEAT has gone. If the round is not decided within 15 seconds of the last kill, the clip stops 6 seconds after that kill.
 
-If somebody [is talking](#hearing-speech) when a clip is about to stop, it waits up to 5 seconds for the end of the sentence, even if this shows a little of the next round. In my clips that happens 98 times in 497, for 1.3 seconds in the median case. Whoever still talks after 5 seconds is not waited for: the clip stops at a quiet moment in the second half of that time.
+If somebody [is talking](#hearing-speech) when a clip is about to stop, it waits up to 5 seconds for the end of the sentence, even if this shows a little of the next round. In my clips that happens 99 times in 498, for 1.35 seconds in the median case. Whoever still talks after 5 seconds is not waited for: the clip stops at a quiet moment in the second half of that time.
 
 A clip does not stop in the middle of a gunfight either. If it is louder than −6 dB at that moment, it goes on until the sound has dropped to −12 dB and nobody is halfway through a sentence, again for up to 5 seconds. In both cases the sooner it stops the better: one more second has to make it at least 3 dB quieter. When this leads into the next round, at least a second of that is shown, because a shorter glimpse looks like a fault. 42 clips go on like this, for 1.8 seconds in the median case. If it never gets that quiet, or if the loud thing was somebody who has just finished a sentence, the clip stops where it would have.
 
@@ -223,7 +223,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 
 - 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做，出过错的也会再试。
 - 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
-- 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；没写几杀就剪最后有击杀的那一回合。
+- 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；写了两个数的（`4k+2k`）是两个回合，一个回合一个成品；没写几杀就剪最后有击杀的那一回合。
 - 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；残局都剪：一个人对着两个以上打死至少两个，或者一杀就赢下来；单独一杀的看甩枪、一枪爆头和难打的狙，只留 6 秒。
 - 录像存的是最后几分钟，真正要的多半在最后一回合。后面的回合里有可剪的，前面回合里单独的几下（甩枪、一枪爆头、狙这些）就不剪了；要整个剪的三杀以上和残局，在哪个回合都留。不同的回合分开存，一个回合一个成品，不接在一起。
 - 死斗这些没有回合的，只剪难的：甩枪、一枪爆头、扫射转移、一枪双杀、难打的狙，而且只要最后那一下，前面的是顺带录进来的。改过名的也一样，除非名字里写了几杀；一个难的都没有的，照旧剪最后那几杀。

@@ -339,6 +339,16 @@ def test_a_named_recording_follows_its_name():
     assert kinds(a, named=True, name="Valorant 2026.01.01 jett 1tap") == ["1k"]       # 最后有击杀的那一回合
 
 
+def test_a_name_with_two_counts_gives_two_clips():
+    """名字里写了 4k+2k 的，两个回合各剪一个，中间不管别的回合；没看到前一回合结束的，还是放在一起"""
+    a = [kill(10), kill(14), kill(18, number=3), kill(22, number=4), kill(60, **TAP), kill(100), kill(104)]
+    found = lambda name, kills, changes: [[(s.kind, s.kills[0].time, s.short) for s in c] for c in
+                                          pick.scenes("Valorant 2026.01.01 " + name, True, kills, changes, CONF)]
+    assert found("jett 4k+2k", a, [25.0, 70.0]) == [[("4k", 10, False)], [("2k", 100, False)]]
+    assert found("jett 4k", a, [25.0, 70.0]) == found("jett 4k+3k", a, [25.0, 70.0]) == [[("4k", 10, False)]]
+    assert found("jett 4k+2k", a[:4] + a[5:], []) == [[("4k", 10, False), ("2k", 100, False)]]
+
+
 def test_a_named_recording_with_one_kill_is_cut_very_short():
     (one,), = pick.scenes("Valorant 2026.01.01 jett 1tap", True, [kill(100)], [], CONF)
     (two,), = pick.scenes("Valorant 2026.01.01 jett 2k", True, [kill(100), kill(104)], [], CONF)

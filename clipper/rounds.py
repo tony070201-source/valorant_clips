@@ -75,21 +75,21 @@ def count(group):
     return sum(not k.ult for k in group)
 
 
-def hint(name):
-    """从名字里看这个片段应该有几杀：5k / ace / 1v4"""
+def hints(name):
+    """从名字里看这个片段应该有几杀：5k / ace / 1v4。写了几个数的（4k+2k）说的是几个回合，多的在前；没写的是空的"""
     n = name.lower()
-    m = re.findall(r"(\d)k\b", n)
-    if m:
-        return max(int(x) for x in m)
-    if re.search(r"\bace\b", n):
-        return 5
-    m = re.findall(r"1v(\d)", n)
-    return int(m[-1]) if m else None
+    want = [int(x) for x in re.findall(r"(\d)k\b", n)]
+    if re.search(r"\bace\b", n) and 5 not in want:
+        want.append(5)
+    return sorted(want, reverse=True) or [int(x) for x in re.findall(r"1v(\d)", n)[-1:]]
 
 
-def choose(groups, want):
-    """名字写了几杀 -> 找够数的那一回合，都不够就取最多的；没写几杀 -> 最后有击杀的那一回合。
-    一样多取靠后的。"""
-    if not groups or not want:
-        return groups[-1] if groups else []
-    return max(reversed(groups), key=lambda g: min(count(g), want))
+def choose(groups, wants):
+    """名字写了几杀 -> 找够数的那一回合，都不够就取最多的；没写几杀 -> 最后有击杀的那一回合。一样多取靠后的。
+    写了几个数的，每个数找一个回合，不过后面的数要真有够数的才算。返回 [回合]，按时间排好"""
+    if not groups or not wants:
+        return groups[-1:]
+    found = [max(reversed(groups), key=lambda g: min(count(g), wants[0]))]
+    for want in wants[1:]:
+        found += [g for g in groups if count(g) >= want and all(g is not x for x in found)][-1:]
+    return sorted(found, key=lambda g: g[0].time)

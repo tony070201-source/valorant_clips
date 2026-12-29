@@ -59,6 +59,21 @@ def test_every_round_gets_a_file_of_its_own(two_rounds, place):
     assert "以前的设置" in highlights.recall(two_rounds, False, place.job._replace(conf=conf)).note
 
 
+def test_a_name_with_two_counts_gives_two_files(two_rounds, place):
+    """自己起的名字里写了两个数的，一个回合一个文件，和没改过名的一样起名；只写了一个数的还是只有一个"""
+    name = "Valorant 2026.01.07 jett 3k+1k"
+    path = os.path.join(os.path.dirname(two_rounds), name + ".mp4")
+    shutil.copyfile(two_rounds, path)
+    r = highlights.do_one(path, True, place.job)
+    assert (r.state, r.kills, r.files) == ("剪好", 3, 2) and "名字写" not in r.note and "剪成 2 个" in r.note
+    names = [name + " (1 of 2) - 3k.mp4", name + " (2 of 2) - 1k.mp4"]
+    assert highlights.finished(name, place.out) == names and highlights.do_one(path, True, place.job).state == "已有"
+    assert abs(reader.probe(os.path.join(place.out, names[1]))["dur"] - 6) < .6
+    clips = highlights.plan(scan.load(path, place.store, place.work)[0], True, place.conf)[0]
+    say = lambda name, clips: highlights.describe([], True, dict(scan.load(path, place.store, place.work)[0], name=name), clips).note
+    assert "名字写 3、2 杀，认出 3、1 杀" in say("jett 3k+2k", clips) and "名字写 4 杀，认出 3 杀" in say("jett 4k", clips[:1])
+
+
 def test_goes_on_with_the_rounds_that_are_missing(two_rounds, place, monkeypatch):
     """剪到一半关掉了，或者有一个没剪成：好了的不重剪，只剪缺的那个"""
     real, tried = highlights.check, []

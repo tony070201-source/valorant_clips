@@ -15,7 +15,7 @@
 from collections import namedtuple
 
 from .enemy import SNIPERS
-from .rounds import apart, choose, count, decided, died, hint, split_rounds
+from .rounds import apart, choose, count, decided, died, hints, split_rounds
 
 MANY = 3                         # 一回合几杀以上算高光
 QUICK = (2, 2.0), (3, 10.0)      # 几杀在几秒之内，算连续击杀
@@ -169,6 +169,17 @@ def few(kills, conf):
     return found + [Scene(single(k, conf), [k], True) for k in kills if k not in used and single(k, conf)]
 
 
+def apiece(out, changes):
+    """out: [(一个回合的击杀, 里面要剪的几处)]。一个回合一组；中间没看到一回合结束的，放在一起"""
+    clips = []
+    for i, (g, found) in enumerate(out):
+        if i and not apart(out[i - 1][0][-1], g[0], changes):
+            clips[-1] += found
+        else:
+            clips.append(found)
+    return clips
+
+
 def scenes(name, named, kills, changes, conf, won=(), damaged=()):
     """返回 [[Scene]]：一个回合一组，放进同一个成品，都按时间排好。
     changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None；
@@ -180,13 +191,12 @@ def scenes(name, named, kills, changes, conf, won=(), damaged=()):
         """剪得了的，按时间排好"""
         found = [s for s in found if not all(any(x < k.time < y for x, y in damaged) for k in s.kills)]
         return sorted(found, key=lambda s: s.kills[0].time)
-    if won is None and not (named and hint(name)):
+    if won is None and not (named and hints(name)):
         hard = there(few(kills, conf))
         if hard or not named:
             return [hard if conf["leftovers"] else hard[-1:]] if hard else []
     if named:
-        best = choose(groups, hint(name))
-        return [[Scene("%dk" % count(best), best, len(best) == 1)]] if best else []
+        return apiece([(g, [Scene("%dk" % count(g), g, len(g) == 1)]) for g in choose(groups, hints(name))], changes)
     out = []                                                  # 有可剪的回合：(击杀, 要剪的几处, 是不是再靠前也要留)
     for g in groups:
         duel = clutch(g, changes, won)
@@ -200,13 +210,7 @@ def scenes(name, named, kills, changes, conf, won=(), damaged=()):
             out.append((g, there(found), count(g) >= MANY or bool(duel)))
     out = [(g, found) for i, (g, found, big) in enumerate(out)
            if conf["leftovers"] or big or not any(apart(g[-1], later[0], changes) for later, _, _ in out[i + 1:])]
-    clips = []
-    for i, (g, found) in enumerate(out):
-        if i and not apart(out[i - 1][0][-1], g[0], changes):                         # 中间没看到一回合结束的，放在一起
-            clips[-1] += found
-        else:
-            clips.append(found)
-    return [there(c) for c in clips]
+    return [there(c) for c in apiece(out, changes)]
 
 
 def label(found):
