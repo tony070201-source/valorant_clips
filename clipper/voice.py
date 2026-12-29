@@ -44,6 +44,11 @@ def listen(path, starts=()):
     return [int(round(x)) for x in loud], stretches(np.concatenate(voice), starts)
 
 
+def opening(a, b, start):
+    """从 a 说到 b 的，是不是第 start 秒开始的新回合里，游戏自己的那句台词"""
+    return OPENS[0] <= a - start <= OPENS[1] and b - start <= LINE
+
+
 def around(x, n):
     """每一行，和前后各 n 行平均一下；到头的地方有几行算几行"""
     total, i = np.concatenate([np.zeros((1, x.shape[1])), np.cumsum(x, 0, dtype=float)]), np.arange(len(x))
@@ -86,8 +91,7 @@ def stretches(on, starts=()):
         else:
             words.append([i, i, 1])
     for a, b, n in reversed(words):                                     # 从后往前接，才知道后面这句什么时候说完
-        if out and out[-1][0] - b <= pause and not any(
-                OPENS[0] <= out[-1][0] * STEP / RATE - s <= OPENS[1] and out[-1][1] * STEP / RATE - s <= LINE for s in starts):
+        if out and out[-1][0] - b <= pause and not any(opening(out[-1][0] * STEP / RATE, out[-1][1] * STEP / RATE, s) for s in starts):
             out[-1][0], out[-1][2] = a, out[-1][2] + n
         else:
             out.append([a, b, n])

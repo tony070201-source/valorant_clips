@@ -5,7 +5,7 @@ import uuid
 
 import numpy as np
 
-from . import files, reader
+from . import files, reader, voice
 from .ffmpeg import run
 from .rounds import decided, died
 
@@ -83,14 +83,14 @@ def ending(last, t, rounds, deaths, won):
 
 def said(b, t, talk, rounds, late):
     """本来停在 b，那时有人正说到一半：等他说完，最多再等 t["talk"] 秒，也不晚过 late（见 ending）。
-    b 是下一回合开始以前的，不值得为了一点点闪进下一回合：最后半秒才开口的是游戏自己的台词，停在它以前；
-    最后一个字已经说完了，只剩一点尾音的，就停在 b。talk 是有人在说话的几段 [(从, 到)]"""
+    b 是下一回合开始以前的，不值得为了一点点闪进下一回合：最后一个字已经说完了，只剩一点尾音的，就停在 b；
+    刚开口的要是游戏自己的台词，停在它以前。talk 是有人在说话的几段 [(从, 到)]"""
     x, y = next(((x, y) for x, y in talk if x < b < y), (b, b))
     if x < b and any(abs(b - until) < .01 for until in rounds.values()):
-        if b - x < .5:
-            return x
         if y - b < .3:
             return b
+        if voice.opening(x, y - voice.TAIL, b):
+            return x
     return max(b, min(y, b + t["talk"], late))
 
 
