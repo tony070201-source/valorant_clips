@@ -85,12 +85,22 @@ def test_he_comes_back_after_the_next_round_began():
 
 
 def test_only_the_picture_can_be_seen():
-    """计时器看不清，或者打完整场没有下一回合的：画面整个换掉那一下。太早的是自己转头，太晚的不等。什么都看不出来的当成 6.5 秒"""
+    """计时器看不清，或者打完整场没有下一回合的：画面整个换掉那一下。太早的是自己转头，太晚的不等。什么都看不出来的当成 6.5 秒，
+    录像马上就完了也一样"""
     assert play([20.0], jumps={28.25: 40}) == [(20.0, 28.0)]
     assert play([20.0], jumps={22.0: 99, 27.0: 30, 28.25: 40}) == [(20.0, 26.75)]
     assert play([20.0], jumps={25.5: 99}) == play([20.0], jumps={30.5: 99}) == play([20.0], jumps={27.0: 20}) == [(20.0, 26.5)]
-    assert play([20.0], seconds=30) == [(20.0, 26.5)]
-    assert play([20.0], seconds=29.5) == play([20.0], seconds=28) == [(20.0, 29.6)]               # 录像先完了：剪的时候自然停在录像结尾
+    assert play([20.0], seconds=30) == play([20.0], seconds=29.5) == play([20.0], points=13) == [(20.0, 26.5)]
+
+
+def test_the_recording_ends_before_the_next_round():
+    """录像完的时候还在这一回合里：计时器还在数，或者打完了整场、正在放 VICTORY。剪的时候自然停在录像结尾"""
+    assert play([20.0], [(20.0, 7, 9)], seconds=28) == play([20.0], [(20.0, 7, 7.75)], seconds=28) == [(20.0, 29.6)]
+    assert play([20.0], seconds=29.5, points=13) == play([20.0], seconds=28, points=13) == [(20.0, 29.6)]
+    for seconds in 28, 28.5, 29.5, 30:                       # 0:00 早就没了，画面也回到了出生点，只是换得不明显、看不清新的计时器
+        assert play([20.0], [(20.0, 6, 7)], {26.75: 24}, seconds=seconds) == [(20.0, 26.5)]
+    (_, until), = play([20.0], [(20.0, 7, 8)], seconds=29)    # 最后一次看见 0:00 是 27.75 秒
+    assert abs(until - 27.4) < .1
 
 
 def test_the_clock_of_this_round_is_still_counting():
@@ -104,9 +114,9 @@ def test_the_clock_of_this_round_is_still_counting():
 def test_a_recording_that_ends_soon_after_the_next_round_began():
     """来不及从 0:29 往下数了：有两张都是 0:29 就算"""
     def until(seconds, much=24, **kw):
-        return play([70.0], kw.pop("counts", [(76.8, 29, 3)]), {76.75: much}, seconds=seconds, **kw)[0][1]
-    assert until(77.4) == until(78.6) == until(77.1, 40) == 76.5
-    assert until(77.1) == until(77.4, counts=[(73.6, 32, 9)]) == 79.6        # 只有一张；从 0:32 一路数下来的
+        return play([70.0], kw.pop("counts", [(77.3, 29, 3)]), {77.25: much}, seconds=seconds, **kw)[0][1]
+    assert until(77.9) == until(79.1) == until(77.6, 40) == 77.0
+    assert until(77.6) == until(77.9, counts=[(74.1, 32, 9)]) == 76.5        # 只有一张；从 0:32 一路数下来的
 
 
 @pytest.mark.parametrize("points, theirs, want", [(7, 5, 16.4), (12, 12, 16.4), (7, 4, 31.4), (13, 0, 31.4)])
