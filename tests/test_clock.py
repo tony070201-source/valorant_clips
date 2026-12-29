@@ -35,9 +35,9 @@ def test_says_nothing_when_there_is_no_time_to_read():
 STEP = .25
 
 
-def aftermath(ends, counts=(), jumps=(), hidden=(), still=(), points=7, seconds=80):
+def aftermath(ends, counts=(), jumps=(), hidden=(), still=(), points=7, theirs=3, seconds=80):
     """编一段：counts 是 [(从几秒起, 计时器从几往下数, 数几秒)]；jumps 是 {第几秒画面一下子变了: 变了多少}；
-    hidden 是比分和计时器都看不见的几段，still 是画面不动的几段，别的时候都在动"""
+    hidden 是比分和计时器都看不见的几段，still 是画面不动的几段，别的时候都在动；points 比 theirs 是比分"""
     ts = np.arange(0, seconds, STEP)
     left, change, calm, seen = np.full(len(ts), -1), np.full(len(ts), 12.0), np.zeros(len(ts), bool), np.ones(len(ts), bool)
     for t, v, n in counts:
@@ -49,7 +49,7 @@ def aftermath(ends, counts=(), jumps=(), hidden=(), still=(), points=7, seconds=
         calm[(ts >= a) & (ts < b)] = True
     for t, much in dict(jumps).items():
         change[np.flatnonzero(ts < t)[-1]] = much
-    return clock.aftermath(ts, list(ends), left, change, calm, seen, np.where(seen, points, -1))
+    return clock.aftermath(ts, list(ends), left, change, calm, np.where(seen, points, -1), np.where(seen, theirs, -1))
 
 
 def play(*args, **more):
@@ -89,7 +89,8 @@ def test_only_the_picture_can_be_seen():
     assert play([20.0], jumps={28.25: 40}) == [(20.0, 28.0)]
     assert play([20.0], jumps={22.0: 99, 27.0: 30, 28.25: 40}) == [(20.0, 26.75)]
     assert play([20.0], jumps={25.5: 99}) == play([20.0], jumps={30.5: 99}) == play([20.0], jumps={27.0: 20}) == [(20.0, 26.5)]
-    assert play([78.0]) == [(78.0, 84.5)]                    # 录像先完了：剪的时候自然停在录像结尾
+    assert play([20.0], seconds=30) == [(20.0, 26.5)]
+    assert play([20.0], seconds=29.5) == play([20.0], seconds=28) == [(20.0, 29.6)]               # 录像先完了：剪的时候自然停在录像结尾
 
 
 def test_the_clock_of_this_round_is_still_counting():
@@ -98,6 +99,21 @@ def test_the_clock_of_this_round_is_still_counting():
     assert play([20.0], own, {26.25: 99, 27.75: 40}) == [(20.0, 27.5)]
     assert play([20.0], own, {27.25: 40}) == [(20.0, 27.0)] and play([20.0], own, {27.0: 40}) == play([20.0], own)
     assert abs(play([20.0], own)[0][1] - 27.2) < .1          # 没看出来画面是什么时候换的
+
+
+def test_a_recording_that_ends_soon_after_the_next_round_began():
+    """来不及从 0:29 往下数了：有两张都是 0:29 就算"""
+    def until(seconds, much=24, **kw):
+        return play([70.0], kw.pop("counts", [(76.8, 29, 3)]), {76.75: much}, seconds=seconds, **kw)[0][1]
+    assert until(77.4) == until(78.6) == until(77.1, 40) == 76.5
+    assert until(77.1) == until(77.4, counts=[(73.6, 32, 9)]) == 79.6        # 只有一张；从 0:32 一路数下来的
+
+
+@pytest.mark.parametrize("points, theirs, want", [(7, 5, 16.4), (12, 12, 16.4), (7, 4, 31.4), (13, 0, 31.4)])
+def test_the_break_in_the_middle_is_longer(points, theirs, want):
+    """打了 12 回合换边，从 0:44 数起。看见比分的时候只剩 0:25 了，也要照 0:44 往回算"""
+    (end, until), = play([36.0], [(17.0, 44, 44)], hidden=[(10.0, 36.0)], points=points, theirs=theirs)
+    assert abs(until - want) < .6 and end == until - clock.WALK
 
 
 @pytest.mark.parametrize("first", [29, 44])

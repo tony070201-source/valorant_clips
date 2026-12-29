@@ -76,13 +76,15 @@ def begins(ts, left, change):
     """每个新回合开始以前的最后一张是第几张。
 
     计时器读到刚开始数的那几秒，前面不是一路数下来的，后面接着往下数，这时候已经在出生点了；
-    再往前找画面整个换掉的那一下。照计时器往回算，那时早就开始了的，是从别的窗口切回来，不是换回合。"""
+    再往前找画面整个换掉的那一下。照计时器往回算，那时早就开始了的，是从别的窗口切回来，不是换回合。
+    录像马上就完了的，来不及数下去，接着还有一张对得上就行。"""
     out = []
     for j in np.flatnonzero(np.isin(left, (27, 28, 29, 42, 43, 44))):
         near = np.flatnonzero((np.abs(ts - ts[j]) <= 3) & (left >= 0))
         fits = near[np.abs(left[j] - left[near] - (ts[near] - ts[j])) <= 1.1]
-        after = (near > j).sum()
-        if out and ts[j] - ts[out[-1]] < 20 or (fits < j).any() or (fits > j).sum() < max(3, .7 * after) or len(set(left[fits])) < 2:
+        after, soon = (near > j).sum(), ts[-1] - ts[j] < 1.5
+        if out and ts[j] - ts[out[-1]] < 20 or (fits < j).any() or (fits > j).sum() < max(1 if soon else 3, .7 * after) or \
+                len(set(left[fits])) < 2 and not soon:
             continue
         late = (29 if left[j] < 30 else 44) - left[j]       # 读到的时候已经数了几秒
         began = np.median(ts[fits] + left[fits]) - (BUY if left[j] < 30 else SWAP)
@@ -106,30 +108,32 @@ def left_game(ts, end, start, change, still, seen):
     return out
 
 
-def aftermath(ts, ends, left, change, still, seen, points):
+def aftermath(ts, ends, left, change, still, mine, theirs):
     """每一回合是什么时候分出输赢的、画面到第几秒为止还是这一回合的 [(几秒, 几秒)]，
     还有那以前切出去看别的了的几段 [(从, 到)]。
 
     ends 是比分变了的时刻，看到得晚了的会往前挪；left 是每个时间计时器上还剩几秒；change、still 见 changes；
-    seen 是比分或者计时器看不看得清；points 是两边比分里大的那个，看不清的是 -1。"""
+    mine、theirs 是两边的比分，看不清的是 -1。"""
     starts, out, away = [float(ts[i]) for i in begins(ts, left, change)], [], []
+    both = (mine >= 0) & (theirs >= 0)
+    seen, halfway = both | (left >= 0), both & np.isin(mine + theirs, (12, 24))        # 打了 12 回合换边，打了 24 回合开始加时
     for end in ends:
         soon = np.flatnonzero((ts > end) & (ts < end + 3.2) & (left >= 8) & (left < 45))
         after = np.flatnonzero((ts > end - .1) & (ts < end + LATEST))
         if len(soon) >= 3:                                          # 刚分出输赢时最多还剩 7 秒，这早就是下一回合了
             zero = float(np.median(ts[soon] + left[soon]))          # 买枪的时间什么时候数完
             start = next((s for s in starts if min(abs(s + BUY - zero), abs(s + SWAP - zero)) < 1.5),
-                         zero - (BUY if left[soon].max() < 30 else SWAP) - .3)
+                         zero - (SWAP if left[soon].max() >= 30 or halfway[soon].any() else BUY) - .3)
         else:
             start = next((s for s in starts if end <= s <= end + LATEST), None)
         until = start
-        if start is None:                                           # 天太亮看不清计时器的、打完整场的，只看画面
+        if start is None:                                           # 天太亮看不清计时器的、打完整场的、录像先完了的，只看画面
             own = float(ts[after][(left[after] >= 0) & (left[after] < 8)].max(initial=end))             # 最后看见这一回合的计时器，是第几秒
             until = next((float(ts[i]) for i in after if ts[i] >= end + 5.8 and change[i] >= JUMP and own - ts[i + 1] < OLD),
-                         max(own - OLD, end + USUAL))
+                         max(own - OLD, end + USUAL) if ts[-1] > end + LATEST else end + LATEST)
         over = end if start is None else min(end, start - WALK)
         again = seen[(ts > until) & (ts < until + 40)].sum() > 5    # 后来又看得见比分，这一场还没完
-        if again or points[after].max(initial=-1) < 13:             # 打完整场的，放 VICTORY 的时候比分也看不见
+        if again or np.maximum(mine, theirs)[after].max(initial=-1) < 13:       # 打完整场的，放 VICTORY 的时候比分也看不见
             away += left_game(ts, over, until, change, still, seen)
         out.append((over, until))
     return out, away

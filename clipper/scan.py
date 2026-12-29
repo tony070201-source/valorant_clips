@@ -129,8 +129,8 @@ def rounds(ts, score, timer, full):
     if won is None:
         return ends, None, [], []
     left = clock.read(timer)
-    seen, away = clock.aftermath(ts, ends, left, *clock.changes(full), (mine >= 0) & (theirs >= 0) | (left >= 0), np.maximum(mine, theirs))
-    return [c for c, _ in seen], [c for end, (c, _) in zip(ends, seen) if end in won], [u for _, u in seen], away
+    over, away = clock.aftermath(ts, ends, left, *clock.changes(full), mine, theirs)
+    return [c for c, _ in over], [c for end, (c, _) in zip(ends, over) if end in won], [u for _, u in over], away
 
 
 def recognise(folder):
