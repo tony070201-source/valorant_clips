@@ -181,5 +181,5 @@ def test_a_clip_of_one_kill_waits_for_the_sentence(tmp_path, place):
     (clip,), _, _, _ = highlights.plan(r, False, place.conf)
     (a, b), = clip.segs
     assert abs(a - 3) < .3 and 10.4 < b < 10.9
-    (clip,), _, _, _ = highlights.plan(dict(r, talk=[]), False, place.conf)
+    (clip,), _, _, _ = highlights.plan(dict(r, talk=[], loud=[]), False, place.conf)
     assert clip.segs[0][0] == a and 9 <= clip.segs[0][1] < 9.3 and cutter.TIMING["short_after"] == 3
