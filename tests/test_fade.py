@@ -12,14 +12,15 @@ from clipper import cutter, fade, ffmpeg, highlights, reader, scan
 RATE = 48000
 
 
-def clip(path, seconds=6, sounds=1, rate=RATE, channels=2, codec=("aac", "-b:a", "160k", "-aac_pns", "0"), first=0, silent=(), late=0):
+def clip(path, seconds=6, sounds=1, rate=RATE, channels=2, codec=("aac", "-b:a", "160k", "-aac_pns", "0"), first=0, silent=(), late=0,
+         over=99):
     """一个小成品：画面是测试图，每条声音是沙沙声加几个音，一直一样响。从第 first 秒开始；silent 是哪几条没有声音；
-    前 late 秒都没有声音"""
+    前 late 秒、第 over 秒以后都没有声音"""
     t = np.arange(seconds * rate) / rate
     args = ["-f", "lavfi", "-t", str(seconds), "-i", "testsrc=s=320x180:r=30"]
     for i in range(sounds):
         x = np.random.default_rng(i).normal(0, .05, len(t)) + sum(np.sin(2 * np.pi * f * (i + 1) * t) for f in (220, 610, 1770)) * .1
-        np.repeat(x * (i not in silent) * (t >= late), channels).astype("<f4").tofile(path + ".%d.raw" % i)
+        np.repeat(x * (i not in silent) * (t >= late) * (t < over), channels).astype("<f4").tofile(path + ".%d.raw" % i)
         args += ["-f", "f32le", "-ar", str(rate), "-ac", str(channels), "-i", path + ".%d.raw" % i]
     maps = [x for i in range(sounds + 1) for x in ("-map", str(i))]
     fake._ff(args + maps + ["-c:v", "libx264", "-preset", "ultrafast", "-g", "15", "-c:a", *codec, "-output_ts_offset", str(first), "-f", "mp4", path])
@@ -91,6 +92,17 @@ def test_the_sound_goes_down_at_the_very_end(tmp_path, sounds, rate, channels, f
         assert np.array_equal(after[:int(5.5 * rate) * channels], before[i][:int(5.5 * rate) * channels])
         assert np.abs(after[-int(.01 * rate) * channels:]).max() < .03 * np.abs(before[i]).max()
     assert places == [listed(p, w) for w in ("v:0", "a:0")] and len(content(p)) == len(data)
+
+
+@pytest.mark.parametrize("at, over", [(5.95, 99), (6.0, 5.9)])
+def test_the_last_packets_of_a_clip(tmp_path, at, over):
+    """声音比画面长一点点的，弱下去以后不会又响起来；最后几包本来就没有声音的，也能渐弱"""
+    p = clip(str(tmp_path / "a.mp4"), over=over)
+    before = sound(p)
+    assert fade.soften(p, at, .4)
+    after = sound(p)
+    assert abs(loud(after, at - .2, RATE, 2) / loud(before, at - .2, RATE, 2) - .5) < .1
+    assert np.abs(after[int(at * RATE) * 2:]).max(initial=0) < .03 * np.abs(before).max()
 
 
 def test_padding_is_skipped_when_playing(tmp_path):
@@ -187,7 +199,7 @@ def test_says_so_when_it_could_not_be_faded(tmp_path, place, monkeypatch):
     p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 38, [8.0, 30.0], said=[(2.0, 37.0)])
     place.conf["timing"] = dict(calm=0)
     monkeypatch.setattr(fade, "KBPS", ())
-    assert highlights.do_one(p, True, place.job).note.endswith("；接口的声音没能渐弱")
+    assert highlights.do_one(p, True, place.job).note.endswith("；声音没能渐弱")
 
 
 def test_a_clip_that_stops_while_it_is_loud(tmp_path, place):

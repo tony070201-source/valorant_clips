@@ -193,4 +193,4 @@ def do_one(path, named, job):
     if wrong:
         raise wrong[0]
     made = describe(done, named, r, clips)
-    return made._replace(note=made.note + note + ("；接口的声音没能渐弱" if any(hard) else ""))
+    return made._replace(note=made.note + note + ("；声音没能渐弱" if any(hard) else ""))
