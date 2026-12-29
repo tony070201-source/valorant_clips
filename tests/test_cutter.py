@@ -61,7 +61,7 @@ def test_every_round_gets_a_file_of_its_own(two_rounds, place):
 
 def test_a_name_with_two_counts_gives_two_files(two_rounds, place):
     """自己起的名字里写了两个数的，一个回合一个文件，和没改过名的一样起名；只写了一个数的还是只有一个"""
-    name = "Valorant 2026.01.07 jett 3k+1k"
+    name = "Valorant 2026.01.01 jett 3k+1k"
     path = os.path.join(os.path.dirname(two_rounds), name + ".mp4")
     shutil.copyfile(two_rounds, path)
     r = highlights.do_one(path, True, place.job)
