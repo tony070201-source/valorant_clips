@@ -8,8 +8,8 @@
 录像存的多半是最后两分半，真正要的在最后，前面的回合是顺带录进来的：后面的回合里有可剪的，
 前面的就只留整个回合都要的那几种（4 杀以上、有亮点的 3 杀、残局），单独的几下不要。
 一个回合一个成品，不同的回合不接在一起。
-死斗这些没有回合的，几杀连着打很平常，只要单独的几下，放在一个成品里。改过名的也一样，除非名字里写了几杀；
-一下都没有的，照旧剪最后那几杀。
+死斗这些没有回合的，几杀连着打很平常，只要单独难打的。录像也是刚打完就存的，所以只剪最后那一下，前面的也是顺带录进来的。
+改过名的也一样，除非名字里写了几杀；一下难打的都没有的，照旧剪最后那几杀。
 标准都可以在 local_config.json 里改，见 files.DEFAULTS。
 """
 from collections import namedtuple
@@ -181,7 +181,7 @@ def scenes(name, named, kills, changes, conf, won=(), damaged=()):
     if won is None and not (named and hint(name)):
         hard = there(few(kills, conf))
         if hard or not named:
-            return [hard] if hard else []
+            return [hard if conf["leftovers"] else hard[-1:]] if hard else []
     if named:
         best = choose(groups, hint(name))
         return [[Scene("%dk" % count(best), best, len(best) == 1)]] if best else []
