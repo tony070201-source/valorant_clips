@@ -27,7 +27,7 @@ from .killfeed import Kill, deaths, find_fall, find_rows, follow
 from .score import both, digits, round_ends
 
 VERSION = 3               # 存的东西变了就加一
-RECOGNISER = 12           # 识别办法变了就加一，旧结果会自动重做
+RECOGNISER = 13           # 识别办法变了就加一，旧结果会自动重做
 MAX_MINUTES = 90          # 比这更长的不剪，多半不是一场比赛
 BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
 
@@ -277,7 +277,7 @@ def load(path, store, work, keep=False):
             if keep or have:                                 # 本来就留着小图的，换成新的
                 save(packed, lambda dst: zip_up(tmp, dst))
             r = recognise(tmp)
-        r["loud"], r["talk"] = voice.listen(path, r["until"])
+        r["loud"], r["talk"] = voice.listen(path)
         save(saved, lambda dst: write_json(r, dst))
         return r, did
     finally:

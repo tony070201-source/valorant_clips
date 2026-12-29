@@ -27,27 +27,6 @@ def test_a_short_pause_is_not_the_end():
     assert heard([(1.0, 1.08), (3.0, 3.08)]) == []                             # 短短一声，不是在说话
 
 
-def lines(*said, starts=()):
-    """直接告诉它哪几段听得到人声，不用真的声音"""
-    on = np.zeros(1600, bool)
-    for a, b in said:
-        on[int(round(a * 40)):int(round(b * 40))] = True
-    return voice.stretches(on, starts)
-
-
-@pytest.mark.parametrize("said, start, want", [
-    ([(5, 9), (9.3, 11)], 9.0, [(5, 9.2), (9.3, 11.2)]),                      # 队友说完了，新回合一开始游戏自己来一句台词
-    ([(5, 8.625), (8.8, 10)], 9.0, [(5, 8.8), (8.8, 10.2)]),                  # 台词紧跟着的：结尾多留的那一点，不会听到台词的开头
-    ([(5, 9), (9.3, 11)], 20.0, [(5, 11.2)]), ([(5, 9), (9.3, 11)], None, [(5, 11.2)]),     # 不是新回合的时候，停得很短就是同一句
-    ([(5, 9), (9.3, 12)], 9.0, [(5, 12.2)]),                                  # 一直说下去的还是队友
-    ([(5, 8.4), (8.6, 10)], 9.0, [(5, 10.2)]), ([(5, 9.9), (10.2, 11)], 9.0, [(5, 11.2)]),  # 开口的时候不对，不是台词
-    ([(5, 9.2), (9.3, 11)], 9.0, [(5, 11.2)]),                                # 没停下来换气
-    ([(9.3, 11)], 9.0, [(9.3, 11.2)]),
-])
-def test_the_first_words_of_a_new_round_are_the_game(said, start, want):
-    assert lines(*said, starts=[start] if start else []) == [list(map(float, x)) for x in want]
-
-
 @pytest.mark.parametrize("shots", [[], [1.0, 1.2, 1.4, 3.0]])
 def test_shots_and_silence_are_not_talking(shots):
     assert heard([], shots) == [] and voice.stretches(voice.voiced(np.zeros(32000, "<i2"))) == []

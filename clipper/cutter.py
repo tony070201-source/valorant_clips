@@ -5,7 +5,7 @@ import uuid
 
 import numpy as np
 
-from . import files, reader, voice
+from . import files, reader
 from .ffmpeg import run
 from .rounds import decided, died
 
@@ -85,14 +85,11 @@ def ending(last, t, rounds, deaths, won):
 
 def said(b, t, talk, rounds, late):
     """本来停在 b，那时有人正说到一半：等他说完，最多再等 t["talk"] 秒，也不晚过 late（见 ending）。
-    b 是下一回合开始以前的，不值得为了一点点闪进下一回合：最后一个字已经说完了，只剩一点尾音的，就停在 b；
-    刚开口的要是游戏自己的台词，停在它以前。talk 是有人在说话的几段 [(从, 到)]"""
-    x, y = next(((x, y) for x, y in talk if x < b < y), (b, b))
-    if x < b and any(abs(b - until) < .01 for until in rounds.values()):
-        if y - b < .3:
-            return b
-        if voice.opening(x, y - voice.TAIL, b):
-            return x
+    b 是下一回合开始以前的，最后一个字已经说完、只剩一点尾音的，不值得为了它闪进下一回合，就停在 b。
+    talk 是有人在说话的几段 [(从, 到)]"""
+    y = next((y for x, y in talk if x < b < y), b)
+    if y - b < .3 and any(abs(b - until) < .01 for until in rounds.values()):
+        return b
     return max(b, min(y, b + t["talk"], late))
 
 
@@ -138,9 +135,8 @@ def settle(b, stop, t, most, loud, talk, rounds):
         return any(x < k < y for x, y in talk)
 
     def finished(k):
-        """有人说到第 k 秒说完了：后面静下来了，或者接着就是新回合里游戏自己的台词"""
-        return heard(loud, np.ceil(k * 10) / 10, False) <= SUDDEN or any(
-            k - .01 < x < k + .3 and voice.opening(x, y - voice.TAIL, until) for x, y in talk for until in rounds.values())
+        """有人说到第 k 秒说完了，后面也静下来了"""
+        return heard(loud, np.ceil(k * 10) / 10, False) <= SUDDEN
     on = b >= stop + t["talk"] - .01 and halfway(b)
     if not on and (ends_at(loud, b) <= SUDDEN or any(abs(y - b) < .31 and finished(max(y, b)) for _, y in talk)):
         return b

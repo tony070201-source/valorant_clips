@@ -188,14 +188,14 @@ def test_which_pictures_are_still():
 
 
 def test_a_recording_with_the_next_round(tmp_path, place):
-    """10.5 秒赢了，17.25 秒回到出生点，那时还有人在说话。成品留到下一回合开始以前，等他说完，不带进游戏的台词"""
+    """10.5 秒赢了，17.25 秒回到出生点。那时还有人在说话，中间只停了一下：成品等他说完"""
     p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 26, [8.0, 10.0], scores=[(0, 6, 2), (10.5, 7, 2)],
-                       clock=[(11.0, 6, 6), (17.25, 29, 5)], moved=[17.25], said=[(15.0, 17.0), (17.5, 18.5)])
+                       clock=[(11.0, 6, 6), (17.25, 29, 5)], moved=[17.25], said=[(15.0, 17.3), (17.7, 18.7)])
     r, _ = scan.load(p, place.store, place.work)
     assert abs(r["changes"][0] - 10.5) < .3 and 16.7 < r["until"][0] < 17.3 and r["won"] == r["changes"]
-    assert [round(y) for _, y in r["talk"]] == [17, 19]      # 中间只停了半秒，也不连成一句
+    (_, over), = r["talk"]
     (one,), _, _, _ = highlights.plan(r, True, place.conf)
-    assert one.segs[-1][1] == r["until"][0]
+    assert one.segs[-1][1] == over and abs(over - 18.9) < .15
 
 
 def test_a_recording_where_the_score_was_hidden(tmp_path, place):
