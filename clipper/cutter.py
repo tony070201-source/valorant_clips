@@ -219,7 +219,8 @@ def segments(scenes, keys, end, rounds={}, damaged=(), timing=TIMING, deaths=(),
     if segs:                                                # 整个成品的结尾，不管是怎么定的，都等人说完。坏画面不能碰
         stop, late = segs[-1][1], ending(max(k for ks, *_ in scenes for k in ks), timing, rounds, deaths, won)[1]
         segs[-1][1] = min([said(stop, timing, talk, rounds, late)] + [x for x, _ in damaged if x >= stop])
-        outside += [(stop + timing["talk"], np.inf)] + [(x, y) for x, y in talk if x >= segs[-1][1]]       # 停下来以后才开口的，不要带进来半个字
+        outside += [(min(stop + timing["talk"], late + .5), np.inf)]                                       # 自己死了的，为了对齐关键帧也最多多放半秒
+        outside += [(x, y) for x, y in talk if x >= segs[-1][1]]                                           # 停下来以后才开口的，不要带进来半个字
     keys, out = np.asarray(keys), []
     for i, (want, b) in enumerate(segs, 1):
         want = max(want, keys[0])

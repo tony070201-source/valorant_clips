@@ -350,6 +350,12 @@ def test_the_end_does_not_reach_into_a_damaged_stretch():
         assert cutter.segments([([20.0, 24.5], False)], keys, 80.0, {}, [(21.25, good)])[1] == [good + 4e-6, 30.5]
 
 
+def test_the_end_is_after_the_last_key_frame():
+    """录像最后不到两秒里没有关键帧了：照样停在该停的地方"""
+    assert cutter.segments([([20.0], False)], KEYS[KEYS < 25.1], 80.0, {}) == [[14.0, 26.0]]
+    assert cutter.segments([([20.0], False)], KEYS[KEYS < 25.1], 25.75, {}) == [[14.0, 25.75]]
+
+
 def test_a_single_kill_is_cut_very_short():
     assert cutter.segments([([20.0], True)], KEYS, 80.0, over(21.0)) == [[17.0, 23.0]]
 
@@ -574,6 +580,14 @@ def test_the_seconds_can_be_changed():
 ])
 def test_stops_soon_after_his_own_death(died, ends, stop):
     assert cutter.segments([([20.0], False)], KEYS, 80.0, over(ends), deaths=[died]) == [[14.0, stop]]
+
+
+@pytest.mark.parametrize("first, stop", [(.9, 24.9), (1.1, 24.5), (0, 24.5)])
+def test_a_distant_key_frame_does_not_show_more_of_his_team(first, stop):
+    """关键帧隔得远的录像：不会为了对齐关键帧，放到死后 4 秒以外。队友那时说到一半也一样"""
+    for talk in (), [(23.0, 27.0)]:
+        got = cutter.segments([([20.0], False)], np.arange(first, 80, 2.0), 80.0, deaths=[21.0], talk=talk)
+        assert got[-1][1] == pytest.approx(stop)
 
 
 def test_a_slow_win_is_a_win_before_he_dies():
