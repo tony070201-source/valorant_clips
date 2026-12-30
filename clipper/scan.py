@@ -23,11 +23,12 @@ import numpy as np
 
 from . import ability, alive, clock, enemy, files, moves, reader, voice
 from .ffmpeg import encoder, pictures, run
-from .killfeed import Kill, deaths, find_fall, find_rows, follow
+from .killfeed import Kill, deaths, find_fall, find_rows, follow, own_name
 from .score import both, digits, round_ends
+from .shapes import draw
 
 VERSION = 3               # 存的东西变了就加一
-RECOGNISER = 13           # 识别办法变了就加一，旧结果会自动重做
+RECOGNISER = 14           # 识别办法变了就加一，旧结果会自动重做
 MAX_MINUTES = 90          # 比这更长的不剪，多半不是一场比赛
 BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
 
@@ -135,7 +136,7 @@ def rounds(ts, score, timer, full):
 
 def recognise(folder):
     """从扫描存下来的小图里，认出自己的每次击杀、是怎么打的、每一回合什么时候结束、谁赢的、自己什么时候死、
-    大招什么时候在手上、什么时候在开枪、什么时候在放技能和换弹"""
+    大招什么时候在手上、什么时候在开枪、什么时候在放技能和换弹、自己的名字是什么样子"""
     with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
         meta = json.load(f)
     start, times, rows, falls, held, left, spare, bars, hand, score, timer, full = trusted(meta), meta["times"], *([] for _ in range(10))
@@ -178,7 +179,7 @@ def recognise(folder):
                 held=ability.stretches(ts, [held[i] for i in order]),
                 fired=[[round(float(a), 2), round(float(b), 2)] for a, b in sorted(fired)],
                 cast=sorted(ability.casting(ts, bars, left, hand) + ability.occupied(ts, left, hand)),
-                reloads=moves.reloads(ts, left, spare),
+                reloads=moves.reloads(ts, left, spare), me=draw(own_name(ts, [rows[i] for i in order], kills)),
                 kills=[pack(k) for k in kills])
 
 

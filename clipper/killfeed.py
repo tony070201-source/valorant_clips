@@ -9,6 +9,7 @@ from collections import namedtuple
 
 import numpy as np
 
+from .score import blur
 from .shapes import SHAPES, unit
 
 ROW0, ROW_PITCH, ROW_H, ROWS = 4, 39, 34, 7
@@ -23,10 +24,11 @@ REACH = .08          # 最右边要有红色：真的在 .14 以上；回看以�
 LIFE = 5.4           # 看不见一会儿又出现的，离第一次看到不超过这么久才可能是同一条
 PAUSE = 5.0          # 最多多久没看见
 BAND = 120           # 红绿交界左边看多宽（缩小以后的像素）
+OWN = 60, 230        # 自己的名字在黄框左边往右多远的地方：前面是头像，后面是武器
 
 # 一张图里的一行；left 是黄框的左边，border 是红绿交界，mark 是黄框左边标数字的地方，
-# band 是交界左边那一截里的白色图案（武器、爆头、穿墙），宽高都缩了一半
-Row = namedtuple("Row", "slot line edge reach red teal border left name face mark ult band")
+# band 是交界左边那一截里的白色图案（武器、爆头、穿墙），宽高都缩了一半；me 是自己的名字
+Row = namedtuple("Row", "slot line edge reach red teal border left name face mark ult band me")
 
 
 class Kill(object):
@@ -106,9 +108,10 @@ def look(p, slot=0):
     ult = min((low[:3, near] > 150).mean(), (low[-3:, near] > 150).mean())
     band = np.pad(low[2:32], ((0, 0), (2 * BAND, 0)))[:, border:border + 2 * BAND].astype(np.uint16)
     band = ((band[0::2, 0::2] + band[1::2, 0::2] + band[0::2, 1::2] + band[1::2, 1::2]) >> 2).astype(np.uint8)
+    me = np.pad(low[5:29], ((0, 0), (0, OWN[1])))[:, left + OWN[0]:left + OWN[1]] if left >= 0 else None
     return Row(slot, float(line), float(edge), float((r[:, 655:719].mean(0) > .05).mean()),
                float(rc[border:border + 60].mean()), float(tc[border - 60:border].mean()), border, left,
-               unit(name), unit(face), mark, float(ult), band)
+               unit(name), unit(face), mark, float(ult), band, me)
 
 
 def find_rows(feed):
@@ -331,3 +334,14 @@ def follow(times, rows):
         out.append(Kill(e.first, e.before, e.last, number[id(e)], e.middle("ult") > .12, e.before is None,
                         *read_gun([r.band for r in clear]), place=(left, border)))
     return out
+
+
+def own_name(times, rows, kills):
+    """自己的名字在提示里的样子：白色的笔画，24 x 170，从 0 到 1。一杀都没有就是空的。
+    每一条里都是同一个名字，取中位数，后面的画面和闪光就淡掉了"""
+    seen = [r.me for t, now in zip(times, rows) for r in now if r.me is not None and any(
+        k.t <= t <= k.last and max(abs(r.left - k.place[0]), abs(r.border - k.place[1])) < 5 for k in kills)]
+    if not seen:
+        return np.zeros((0, 0))
+    low = np.median(seen, 0).astype(np.float32)
+    return np.clip(low - blur(low, 9), 0, 90) / 90
