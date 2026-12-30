@@ -87,6 +87,15 @@ def test_reports_what_could_not_be_read(match, monkeypatch):
     assert res.holes[0][0] <= 10 and res.holes[0][1] >= 14
 
 
+def test_a_gap_that_begins_at_an_odd_time(tmp_path, monkeypatch):
+    """5.625 秒以后有几个关键帧解不出来。补的时候只取得到 0.25 的整数倍那些时间的图，不能从 5.625 数起"""
+    p, real = fake.recording(str(tmp_path / "Valorant 2026.02.03 odd 1k.mp4"), 10, [3.0], gop=5 / 16), reader.decode
+    monkeypatch.setattr(reader, "decode", lambda path, info, sheet, way, a, b, dense, on_frame: real(
+        path, info, sheet, way, a, b, dense, lambda t, img: (dense or not 5.7 < t < 6.8) and on_frame(t, img)))
+    _, res, seen = read(p)
+    assert 5.625 in res.keys and res.holes == [] and np.diff(seen).max() <= reader.MAX_GAP
+
+
 def test_few_keyframes(tmp_path, place):
     """十秒才有一个关键帧：中间要完整解码补上"""
     p = fake.recording(str(tmp_path / "Valorant 2026.02.01 sparse 2k.mp4"), 20, [5.0, 11.0], gop=10)

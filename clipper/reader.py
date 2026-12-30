@@ -235,6 +235,11 @@ def fetch(path, info, sheet, want, dense, take, res, stop_at):
     return got
 
 
+def moments(a, b):
+    """从 a 到 b 秒，每 GRID 秒一个时间。都是 GRID 的整数倍：完整解码的时候，ffmpeg 只给得出这些时间的图"""
+    return np.arange(np.ceil(a / GRID), b / GRID) * GRID
+
+
 def gaps(times, start, end, skip=()):
     """start..end 之间哪几段没有图。结尾那一小段更严，最后一杀常常就在那里。
     skip 是已经知道坏掉的几段，不算。"""
@@ -283,9 +288,8 @@ def read(path, info, sheet, sink, seconds=420):
         else:
             spans.append([a, b])
     for a, b in spans:
-        grid = np.arange(a, b - .02, GRID)
-        if len(grid):
-            fetch(path, info, sheet, grid, True, take, res, stop_at)
+        if len(moments(a, b)):
+            fetch(path, info, sheet, moments(a, b), True, take, res, stop_at)
     res.holes = gaps(res.times, res.start, end, res.damaged)
     if len(good) and not got.any():               # 关键帧太稀，走的是完整解码：索引里的关键帧照样能用来剪
         got[:] = True
