@@ -19,7 +19,8 @@ def test_the_name_of_a_place():
     noisy = np.clip(shown(fake.sign(1), 90).astype(int) + np.random.default_rng(0).integers(-20, 20, (34, 300, 1)), 0, 255).astype(np.uint8)
     noisy[:7, ::2] = 255                                                  # 上面几行是别的，不看
     noisy[9:29, 220:265] = 255, 255, 195                                  # 小地图上的东西，不是白的也不看
-    assert places.share([a] * 8 + [places.strokes(noisy)] * 2) == 1.0 and places.share([a] * 8 + [b] * 2) == .8
+    noisy = places.strokes(noisy)
+    assert noisy is not None and places.share([a] * 8 + [noisy] * 2) == 1.0 and places.share([a] * 8 + [b] * 2) == .8
 
 
 def test_names_that_look_alike():

@@ -650,6 +650,7 @@ def test_a_kill_after_coming_back_begins_before_his_death():
     assert segs(45.0, 60.0, timing=close) == [[43.0, 66.0]] and segs(44.0, 60.0, timing=close) == [[42.0, 45.0], [53.0, 66.0]]     # 隔多久，也算到死的那一下
     assert segs(44.75, 60.0, **shots(44.75, 55.0, 60.0)) == [[38.75, 46.75], [53.0, 66.0]]          # 10 秒也从死的时候算起
     assert segs(45.0, 60.0, **shots(45.0, 55.0, 60.0)) == [[39.0, 66.0]]
+    assert segs(40.0, 60.0, **shots(40.0, 47.0, 54.0, 60.0)) == [[34.0, 66.0]]                      # 死以前还在打别人，剪不掉几秒的不剪
     assert segs(20.0, 60.0, 62.0, damaged=[(56.0, 57.0)]) == [[14.0, 25.5], [57.0, 68.0]]           # 坏画面还是要绕开
     both = [([20.0], False), ([60.0], True)]                                                       # 前一处高光还是停在它自己的结尾
     assert cutter.segments(both, KEYS, 80.0, deaths=[55.0], back={60.0: 55.0}) == [[14.0, 26.0], [52.0, 63.0]]
