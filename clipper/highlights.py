@@ -4,7 +4,7 @@ import os
 import re
 from collections import namedtuple
 
-from . import ability, cutter, fade, pick, reader, scan, twins
+from . import ability, cutter, fade, files, folders, pick, reader, scan, twins
 from .rounds import count, hints
 
 # 一个录像的处理结果，对应 report.csv 里的一行。files 是剪出了几个
@@ -84,14 +84,30 @@ def title(name, i, n):
     return "%s (%d of %d)" % (name, i, n) if n > 1 else name
 
 
-def finished(name, out):
-    """这个录像已经剪好的几个成品，按顺序排好。一个都没有，或者有几个回合还没剪完，就是空的"""
-    kind, have = r"(?:\d+k|1v\d|flick|1tap|snipe|transfer|collateral)", {}
-    made = re.compile(r"(?: - highlight|(?: \((\d+) of (\d+)\))? - %s(?: \+ %s)*)\.mp4" % (kind, kind))
-    for f in os.listdir(out):
-        m = f.startswith(name) and made.fullmatch(f[len(name):])
+def called(name, i, clips, named):
+    """第 i 个成品的文件名，从 1 数起"""
+    return "%s - %s.mp4" % (title(name, i, len(clips)), "highlight" if named and len(clips) == 1 else pick.label(clips[i - 1].found))
+
+
+def made(out):
+    """已经有的成品，不管在里面哪个文件夹里：{文件名: 从 out 算起的路径}。同名的算外面那个，Windows 上大小写不同也是同名"""
+    have = {}
+    for folder, inside, names in os.walk(out):
+        inside[:] = [d for d in inside if not d.startswith("$")]              # 成品直接放在一个盘里的，别去翻回收站
+        for n in names:
+            have.setdefault(os.path.normcase(n), os.path.relpath(os.path.join(folder, n), out))
+    return have
+
+
+def finished(name, out, there=None):
+    """这个录像已经剪好的几个成品，按顺序排好，是从 out 算起的路径。一个都没有，或者有几个回合还没剪完，就是空的。
+    there 是 made(out)，要问很多个录像时先列好"""
+    kind, have, name = r"(?:\d+k|1v\d|flick|1tap|snipe|transfer|collateral)", {}, os.path.normcase(name)
+    mine = re.compile(r"(?: - highlight|(?: \((\d+) of (\d+)\))? - %s(?: \+ %s)*)\.mp4" % (kind, kind))
+    for f, path in (made(out) if there is None else there).items():
+        m = f.startswith(name) and mine.fullmatch(f[len(name):])
         if m:
-            have.setdefault(int(m[2] or 1), {})[int(m[1] or 1)] = f
+            have.setdefault(int(m[2] or 1), {})[int(m[1] or 1)] = path
     return next(([files[i] for i in sorted(files)] for n, files in have.items() if set(files) == set(range(1, n + 1))), [])
 
 
@@ -167,6 +183,28 @@ def recall(path, named, job):
     return Result("剪好", 0, sum(long), sum(map(os.path.getsize, done)) / 1e9, "按以前的设置剪的", len(done))
 
 
+def tidy(path, named, job):
+    """以前剪好、还直接放在成品文件夹里的，分进文件夹。已经在哪个文件夹里的不动，可能是自己放的。
+    返回 (分了几个, 现在移不动的有几个, 留在外面的有几个)"""
+    name, r = scan.stem(path), scan.stored(path, job.store)
+    have, clips, names, n = finished(name, job.out), plan(r, named, job.conf)[0] if r else [], folders.known(job.store), [0, 0, 0]
+    want = {os.path.normcase(called(name, i, clips, named)): c.found for i, c in enumerate(clips, 1)}
+    for f in have:
+        if os.path.dirname(f):
+            continue
+        found = want.get(os.path.normcase(f))                  # 现在不会剪成这个名字的：是按以前的设置剪的，不知道里面有几杀
+        to = os.path.join(job.out, folders.place(r, named, found, len(clips) == 1, names, job.conf), f) if found else ""
+        if not found or os.path.exists(to):                    # 那里已经有一个的也不动，不能盖掉
+            n[2] += 1
+            continue
+        try:
+            files.move(os.path.join(job.out, f), to, 1)
+            n[0] += 1
+        except OSError:
+            n[1] += 1
+    return n
+
+
 def do_one(path, named, job):
     """剪一个录像，一个回合存成一个文件。返回 Result"""
     name = scan.stem(path)
@@ -177,11 +215,13 @@ def do_one(path, named, job):
     if why:
         return Result("没剪", note=why)
     done, wrong, note, hard, down = [], [], "", [], dict(cutter.TIMING, **job.conf["timing"])["fade"]
+    there, names = made(job.out), folders.known(job.store)
     for i, (found, segs) in enumerate(clips, 1):
-        one = title(name, i, len(clips))
-        dst = os.path.join(job.out, "%s - %s.mp4" % (one, "highlight" if named and len(clips) == 1 else pick.label(found)))
+        one, file = title(name, i, len(clips)), called(name, i, clips, named)
+        old = there.get(os.path.normcase(file))                # 上次剪完这一个就关掉了
+        dst = os.path.join(job.out, old or os.path.join(folders.place(r, named, found, len(clips) == 1, names, job.conf), file))
         done.append(dst)
-        if os.path.exists(dst):                                # 上次剪完这一个就关掉了
+        if old:
             continue
         try:                                                  # 一个没剪成，别的回合还是要剪
             cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: hard.append(polish(clip, path, r, segs, down)))
@@ -192,5 +232,5 @@ def do_one(path, named, job):
             wrong.append(e)
     if wrong:
         raise wrong[0]
-    made = describe(done, named, r, clips)
-    return made._replace(note=made.note + note + ("；声音没能渐弱" if any(hard) else ""))
+    row = describe(done, named, r, clips)
+    return row._replace(note=row.note + note + ("；声音没能渐弱" if any(hard) else ""))

@@ -16,6 +16,8 @@ DEFAULTS = {
     "output": "Highlights",         # 成品放哪儿：录像文件夹里的一个文件夹名，或者完整路径
     "store": "_scan",               # 识别结果放哪儿：这个程序旁边的一个文件夹名，或者完整路径
     "skip_words": ["teammate", "friend"],                   # 名字里带这些词的不剪（队友、朋友的，或者哪个录像不想剪）
+    "folders": [],                  # 成品怎么分文件夹：["account", "kills"] 是先按哪个帐号打的、里面再按几杀；空的就都放在一起
+    "accounts": {},                 # 看不出、认错了是哪个帐号的，写在这里：{"帐号": ["录像的名字", ...]}，见 folders.py
     "timing": {},                   # 每次击杀前后留几秒这些，见 cutter.TIMING
     # 没改过名的录像里，哪些算高光
     "plain_3k": False,              # 一回合 3 杀，但是没有甩枪、连续击杀这些的，要不要剪
@@ -36,8 +38,12 @@ def settings():
         return dict(DEFAULTS)
     except ValueError as e:
         raise SystemExit("local_config.json 里有写错的地方：%s" % e)
-    for k in ("more_captures", "skip_words"):
+    for k in ("more_captures", "skip_words", "folders"):
         conf[k] = [conf[k]] if isinstance(conf[k], str) else conf[k]        # 只有一个时，忘了写方括号也行
+    conf["accounts"] = {k: [re.sub(r"(?i)\.mp4$", "", n) for n in ([v] if isinstance(v, str) else v)]
+                        for k, v in conf["accounts"].items()}
+    if not set(conf["folders"]) <= {"account", "kills"}:
+        raise SystemExit('local_config.json 里的 folders 只能写 "account" 和 "kills"')
     return conf
 
 
@@ -98,9 +104,10 @@ def only_one(path):
         return None
 
 
-def move(src, dst):
-    """在同一个盘里改名，被占用就等。会覆盖 dst。"""
-    patiently(os.replace, src, dst)
+def move(src, dst, seconds=30):
+    """在同一个盘里改名，被占用就等。会覆盖 dst，还没有的文件夹会先建好。"""
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    patiently(os.replace, src, dst, seconds=seconds)
 
 
 def remove(path):

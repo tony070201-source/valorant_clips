@@ -13,6 +13,7 @@ import pytest
 import fake
 from clipper import cutter, files, highlights, reader, scan
 from clipper.killfeed import Kill
+from conftest import NAMES, TWO
 
 
 def md5(path):
@@ -32,17 +33,6 @@ def test_one_recording_from_start_to_end(match, place):
     assert md5(match) == before                               # 原片一个字节都没动
     assert os.listdir(place.work) == []                       # 临时文件都收拾干净
     assert highlights.do_one(match, True, place.job).state == "已有"
-
-
-TWO = "Valorant 2026.01.07 - 10.00.00.01"
-NAMES = [TWO + " (1 of 2) - 3k.mp4", TWO + " (2 of 2) - 1tap.mp4"]
-
-
-@pytest.fixture(scope="module")
-def two_rounds(tmp_path_factory):
-    """没改过名的：第一回合 3 杀，15 秒时比分变，第二回合是一枪爆头"""
-    p = str(tmp_path_factory.mktemp("two") / (TWO + ".mp4"))
-    return fake.recording(p, 32, [6.0, 7.5, 9.0, 26.0], scores=[(0, 3), (15, 4)], shots=[25.875], gun="sheriff", headshot=True)
 
 
 def test_every_round_gets_a_file_of_its_own(two_rounds, place):

@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""成品分文件夹：是哪个帐号打的、有几杀。"""
+"""成品分文件夹：是哪个帐号打的、有几杀；在哪个文件夹里都算剪好了；以前剪好的也分进去。"""
 import os
 
 import numpy as np
 import pytest
 
 import fake
-from clipper import folders, killfeed, scan, shapes
+from clipper import cli, files, folders, highlights, killfeed, scan, shapes
 from clipper.killfeed import Kill
 from clipper.pick import Scene
+from conftest import NAMES, TWO, Place
 
 
 def seen(name, seeds=range(5), gun="vandal"):
@@ -135,3 +136,79 @@ def test_folders_inside_each_other():
     assert where("account", **{'<a>:b/c\\d"e|f?*. ': ["a"]}) == "_a__b_c_d_e_f__"         # Windows 不让用的字
     assert where("account", **{" . ": ["a"]}) == "_" and where("account", **{"a\tb": ["a"]}) == "a_b"
     assert [where("account", **{n: ["a"]}) for n in ("nul", "Com1.x", "console")] == ["nul_", "Com1_.x", "console"]
+
+
+def test_a_clip_is_found_in_whatever_folder_it_lies(match, tmp_path, monkeypatch):
+    name = scan.stem(match)
+    place = Place(tmp_path, folders=["account", "kills"], accounts={"_mika": [name]})
+    clip, file = os.path.join("_mika", "3杀", name + " - highlight.mp4"), name + " - highlight.mp4"
+    at = lambda *p: os.path.join(place.out, *p)
+    assert highlights.do_one(match, True, place.job).state == "剪好" and highlights.finished(name, place.out) == [clip]
+    assert highlights.do_one(match, True, place.job).state == "已有" and highlights.recall(match, True, place.job).files == 1
+    assert os.listdir(place.check) == [name + ".jpg"] and os.listdir(place.work) == []
+    os.makedirs(at("喜欢的"))                                                  # 自己换了个地方：不重剪，也不搬回去
+    os.replace(at(clip), at("喜欢的", file))
+    assert highlights.do_one(match, True, place.job).state == "已有" and highlights.tidy(match, True, place.job) == [0, 0, 0]
+    assert highlights.finished(name, place.out) == [os.path.join("喜欢的", file)]
+    os.replace(at("喜欢的", file), at(file))                                    # 以前剪好的，直接放在外面
+    with monkeypatch.context() as m:
+        m.setattr(files, "patiently", lambda *a, **kw: (_ for _ in ()).throw(PermissionError()))              # 正开着看
+        assert highlights.tidy(match, True, place.job) == [0, 1, 0]
+    os.makedirs(at("$RECYCLE.BIN"))                                            # 回收站里的不算
+    with open(at("$RECYCLE.BIN", file), "wb"), open(at(clip), "wb"):           # 那里已经有一个同名的：不盖掉它
+        assert highlights.finished(name, place.out) == [file] and highlights.tidy(match, True, place.job) == [0, 0, 1]
+    os.remove(at(clip))
+    assert highlights.tidy(match, True, place.job) == [1, 0, 0] and highlights.finished(name, place.out) == [clip]
+    os.replace(at(clip), at(file))
+    with open(at(name + " (1 of 2) - 3k.mp4"), "wb"), open(at(name + " (2 of 2) - 2k.mp4"), "wb"):             # 按以前的设置剪的
+        os.remove(at(file))
+        assert highlights.tidy(match, True, place.job) == [0, 0, 2]
+    for f in (" (1 of 2) - 3k.mp4", " (2 of 2) - 2k.mp4"):
+        os.remove(at(name + f))
+    with open(at(name + " - 1tap.mp4"), "wb"):                                 # 个数一样，可是剪的不是同一处
+        assert highlights.tidy(match, True, place.job) == [0, 0, 1]
+
+
+def test_an_account_of_old_clips_gets_a_name_too(match, tmp_path):
+    """以前剪好的，帐号还没见过：也要先起个名字再分，不和已经有的文件夹重了"""
+    place, name, said = Place(tmp_path, folders=["account"]), scan.stem(match), []
+    assert highlights.do_one(match, True, place.job._replace(conf=dict(place.conf, folders=[]))).state == "剪好"
+    r = scan.stored(match, place.store)
+    scan.write_json(dict(r, me=seen("mika")), os.path.join(place.store, name + ".json"))
+    os.makedirs(os.path.join(place.out, "帐号 1"))
+    with open(os.path.join(place.out, "帐号 1", "another - highlight.mp4"), "wb"):
+        cli.sort_out([], [(match, True)], place.job, said.append)
+    assert highlights.finished(name, place.out) == [os.path.join("帐号 2", name + " - highlight.mp4")]
+    assert len(said) == 2 and "“帐号 2”" in said[0] and said[1] == "以前剪好的 1 个分进了文件夹"
+
+
+def test_a_clip_left_outside_joins_the_others_next_time(two_rounds, place):
+    """上次剪完第一个就关掉了，那时还没分文件夹：它先留在原地，只剪缺的那个，下次再分进去"""
+    assert highlights.do_one(two_rounds, False, place.job).files == 2
+    os.remove(os.path.join(place.out, NAMES[1]))
+    first, job = os.path.join(place.out, NAMES[0]), place.job._replace(conf=dict(place.conf, folders=["kills"]))
+    before = os.stat(first).st_mtime_ns
+    r = highlights.do_one(two_rounds, False, job)
+    assert (r.state, r.files) == ("剪好", 2) and os.stat(first).st_mtime_ns == before
+    assert highlights.finished(TWO, place.out) == [NAMES[0], os.path.join("1杀", NAMES[1])]
+    assert highlights.tidy(two_rounds, False, job) == [1, 0, 0]
+    assert highlights.finished(TWO, place.out) == [os.path.join("3杀", NAMES[0]), os.path.join("1杀", NAMES[1])]
+
+
+@pytest.mark.skipif(os.path.normcase("A") == "A", reason="只有 Windows 上大小写不同也是同一个文件")
+def test_capitals_make_no_difference_on_windows(place):
+    for f in ("Jett 3K - highlight.mp4", "op (1 of 2) - 3k.mp4", "OP (2 of 2) - 1tap.mp4"):
+        with open(os.path.join(place.out, f), "wb") as g:
+            g.write(b"x")
+    assert highlights.finished("jett 3k", place.out) == ["Jett 3K - highlight.mp4"]
+    assert highlights.finished("Op", place.out) == ["op (1 of 2) - 3k.mp4", "OP (2 of 2) - 1tap.mp4"]
+
+
+def test_settings_for_folders(tmp_path, monkeypatch):
+    p = tmp_path / "local_config.json"
+    monkeypatch.setattr(files, "CONFIG", str(p))
+    p.write_text('{"folders": "kills", "accounts": {"a": "x 1.mp4", "b": ["y.02", "z.MP4"]}}', encoding="utf-8")
+    assert files.settings() == dict(files.DEFAULTS, folders=["kills"], accounts={"a": ["x 1"], "b": ["y.02", "z"]})
+    p.write_text('{"folders": ["agent"]}', encoding="utf-8")
+    with pytest.raises(SystemExit, match="folders 只能写"):
+        files.settings()

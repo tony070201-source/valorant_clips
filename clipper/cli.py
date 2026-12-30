@@ -13,7 +13,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 
-from . import files, highlights, scan
+from . import files, folders, highlights, scan
 from .ffmpeg import IS_WIN
 from .highlights import Result
 
@@ -133,7 +133,6 @@ def left(since, done, rest):
 def look_at_all(todo, job, say, keep=False):
     """第一步：认出每个录像里的击杀。返回 {名字: Look 或者 Failed}"""
     out, since = {}, time.monotonic()
-    say("第 1 步：认出击杀，%d 个录像" % len(todo))
     for name, r in together(highlights.look, [(scan.stem(p), p, named, job, keep) for p, named in todo]):
         out[name], n = r, len(out) + 1
         bad = isinstance(r, Failed)
@@ -151,6 +150,25 @@ def leave_out_repeated(todo, have, looks, job):
     failed = {name for name, row in rows.items() if row[1] == "出错"}
     for name, better in highlights.repeated(mine + done, job.store, job.conf, failed).items():
         looks[name] = highlights.Look(looks[name].did, why="和 %s 是同一段，只剪那一个" % better)
+
+
+def sort_out(todo, have, job, say):
+    """成品要分文件夹的，剪之前先做两件事：给没见过的名字起一个，把以前剪好、还没分的分进去"""
+    there = highlights.made(job.out)
+    loose = [x for x in have if not all(map(os.path.dirname, highlights.finished(scan.stem(x[0]), job.out, there)))]
+    old = [x for x in loose if not scan.stored(x[0], job.store)]
+    if old:
+        say("以前剪好的有 %d 个录像要重新认一遍，才知道放哪个文件夹" % len(old))
+        look_at_all(old, job, say)
+    if "account" in job.conf["folders"]:
+        taken = {d for p in there.values() for d in p.split(os.sep)}           # 改了名字的，以前的文件夹可能还在
+        for name in folders.meet([p for p, _ in todo + loose], job.store, job.conf["accounts"], taken):
+            say("  有个没见过的名字，先叫“%s”。想改名字看 %s" % (name, os.path.join(job.store, "accounts.txt")))
+    counts = map(sum, zip((0, 0, 0), *(highlights.tidy(p, named, job) for p, named in loose)))
+    for n, what in zip(counts, ("分进了文件夹", "移不动，可能正开着看，下次再分",
+                                "留在外面：是按以前的设置剪的，或者文件夹里已经有一个同名的")):
+        if n:
+            say("以前剪好的 %d 个%s" % (n, what))
 
 
 def write_plan(path, looks):
@@ -172,6 +190,8 @@ def cut_all(todo, job, say, looks, only_plan=False, done=()):
         path = os.path.join(job.store, "plan.csv")
         write_plan(path, looks)
         return "只算了算，没有剪。清单在 %s" % path
+    if job.conf["folders"]:
+        sort_out(todo, list(done), job, say)
     if sum(x.gb for x in want) > free - RESERVE_GB:
         say("  放不下全部。会先剪改过名的，剪到磁盘只剩 %d GB 就停；腾出地方再双击会接着剪" % RESERVE_GB)
 
@@ -259,13 +279,15 @@ def everything(path, conf, opt, store):
         os.makedirs(check, exist_ok=True)
     have = []
     if not opt.scan and os.path.isdir(out):                  # 有成品的不重剪
-        have = [x for x in todo if highlights.finished(scan.stem(x[0]), out)]
+        there = highlights.made(out)
+        have = [x for x in todo if highlights.finished(scan.stem(x[0]), out, there)]
         todo = [x for x in todo if x not in have]
     job = highlights.Job(out, check, store, files.workdir(base, base if look_only else out), conf)
     say = Log(os.path.join(store, "log.txt"))
     since = time.monotonic()
     say("\n开始，共 %d 个。窗口最小化就行；想停就直接关掉，下次双击会接着做。" % len(todo))
     try:
+        say("第 1 步：认出击杀，%d 个录像" % len(todo))
         looks = look_at_all(todo, job, say, opt.scan)
         if opt.scan:
             done = "出错 %d 个" % sum(isinstance(r, Failed) for r in looks.values())
