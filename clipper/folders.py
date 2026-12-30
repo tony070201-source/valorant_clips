@@ -15,7 +15,8 @@ from .killfeed import OWN
 from .rounds import count, said
 
 SKIP, GAP = 8, 8             # 前 8 列是头像的边；最后一个字以后空出 8 列，再往右就是武器了
-SURE = .55                   # 多像才算同一个名字。487 个录像两两比过：同一个名字最低 .57，不同的最高 .54
+TOP, BOTTOM = 4, 22          # 字在这几行里，上下都是黑的
+SURE = .52                   # 多像才算同一个名字。487 个录像两两比过：同一个名字最低 .60，不同的最高 .44
 NEW = "帐号 %d"              # 没见过的先这么叫
 ABOUT = """这里是击杀提示里见过的名字，程序靠它们看出一个录像是哪个帐号打的。
 方括号里的是放成品的文件夹的名字，可以随便改，几个名字写成一样的就放在一起。图案不要动。
@@ -24,27 +25,30 @@ ABOUT = """这里是击杀提示里见过的名字，程序靠它们看出一个
 
 
 def ends(name):
-    """最后一个字到第几列为止"""
+    """最后一个字到第几列为止。一列里只亮了一点的不是字，是后面的画面"""
     x = 0
-    for c in np.flatnonzero((name[:, SKIP:] > .28).any(0)):
+    for c in np.flatnonzero((name[TOP:BOTTOM, SKIP:] > .28).sum(0) > 1):
         if c - x > GAP:
             break
         x = c + 1
     return SKIP + x
 
 
-def alike(seen, name):
-    """录像里的样子 seen 和见过的 name 有多像，上下左右错开一两格也行。长短差得多的就不是同一个名字"""
-    wide, best = ends(name), 0.0
-    if abs(ends(seen) - wide) > 4:
-        return best
-    b = shapes.unit(name[1:-1, SKIP:wide].ravel())
-    for y in range(3):
+def on(a, b):
+    """b 里的字盖到 a 上有多像，上下左右错开一两格也行"""
+    wide, best = ends(b), 0.0
+    b = shapes.unit(b[TOP:BOTTOM, SKIP:wide].ravel())
+    for y in (-1, 0, 1):
         for x in range(-2, 3):
-            a = seen[y:y + 22, SKIP + x:wide + x].ravel()
-            a = a - a.mean()
-            best = max(best, float(a @ b / (np.linalg.norm(a) + .7)))
+            v = a[TOP + y:BOTTOM + y, SKIP + x:wide + x].ravel()
+            v = v - v.mean()
+            best = max(best, float(v @ b / (np.linalg.norm(v) + .7)))
     return best
+
+
+def alike(a, b):
+    """两个样子有多像。长短差得多的就不是同一个名字；短的盖到长的上面，多出来的那一点看不见，所以反过来也要像"""
+    return min(on(a, b), on(b, a)) if abs(ends(a) - ends(b)) <= 4 else 0.0
 
 
 def whole(a):

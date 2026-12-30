@@ -339,9 +339,12 @@ def follow(times, rows):
 
 def own_name(times, rows, kills):
     """自己的名字在提示里的样子：白色的笔画，24 x 170，从 0 到 1。一杀都没有就是空的。
-    每一条里都是同一个名字，取中位数，后面的画面和闪光就淡掉了"""
-    seen = [r.me for t, now in zip(times, rows) for r in now if r.me is not None and any(
-        k.t <= t <= k.last and max(abs(r.left - k.place[0]), abs(r.border - k.place[1])) < 5 for k in kills)]
+    每一条里都是同一个名字，取中位数，后面的画面和闪光就淡掉了。位置差几格的，叠起来字会糊，没有更准的才用"""
+    seen = []
+    for k in kills:
+        near = [(max(abs(r.left - k.place[0]), abs(r.border - k.place[1])), r.me)
+                for t, now in zip(times, rows) if k.t <= t <= k.last for r in now if r.me is not None]
+        seen += [me for off, me in near if off <= 1] or [me for off, me in near if off < 5]
     if not seen:
         return np.zeros((0, 0))
     low = np.median(seen, 0).astype(np.float32)

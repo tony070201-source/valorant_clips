@@ -52,20 +52,24 @@ def test_tells_the_accounts_apart():
     assert folders.whose(dict(name="a", me=seen("mika")), book[1:], {}) is None
     assert folders.whose(dict(name="a", me=seen("")), book, {}) == ""          # 看不清名字
     assert folders.whose(dict(name="a", me=[]), [], {}) == "" and folders.whose(dict(name="a", me=seen("mi")), [], {}) is None
-    a = book[0][1].copy()
-    a[12, folders.ends(a) + 1] = .5                                            # 边上模糊一点，结尾就会差一两列
-    assert folders.alike(folders.picture(dict(me=seen("mika"))), a) > .9
+    a, end = book[0][1].copy(), folders.ends(book[0][1])
+    a[11:13, end + 1] = .5                                                     # 边上模糊一点，结尾就会差一两列
+    a[12, end + 7] = a[:3] = a[23] = .9                                        # 右边亮了一个点，上下各有一条亮边
+    assert folders.ends(a) == end + 2 and folders.alike(folders.picture(dict(me=seen("mika"))), a) > .9
+    a, b = book[2][1], book[2][1].copy()
+    b[:, folders.ends(a):folders.ends(a) + 4] = 1                              # 多出来一块的：短的盖到长的上面看不见，反过来才看得见
+    assert folders.alike(a, b) == folders.alike(b, a) < .8 < folders.on(b, a)
     long = folders.picture(dict(me=seen("abcdefghijklmnopqrstuvwx", gun="")))                                   # 长得放不下的也不能出错
     assert folders.ends(long) > 165 and folders.alike(long, long) > .9
 
 
 def test_a_name_is_known_again_when_it_looks_a_bit_different():
     """真录像里位置会差一两格，也没有这么干净：同一个名字常常只有六七成像"""
-    book, noise = [crop(n) for n in ("mika", "bolt")], np.random.default_rng(3).normal(0, .32, (24, 172))
+    book, noise = [crop(n) for n in ("mika", "bolt")], np.random.default_rng(3).normal(0, .5, (24, 172))
     for name, a in book:
         for down, right in ((-1, -2), (1, 2)):
             b = np.clip(np.roll(a, (down, right), (0, 1)) + noise * (np.arange(172) < folders.ends(a) + 2), 0, 1)
-            assert .57 < folders.alike(b, a) < .8 and folders.whose(dict(name="a", me=shapes.draw(b)), book, {}) == name
+            assert .53 < folders.alike(b, a) < .75 and folders.whose(dict(name="a", me=shapes.draw(b)), book, {}) == name
 
 
 def test_only_the_own_name_is_looked_at():
@@ -84,7 +88,8 @@ def test_only_the_own_name_is_looked_at():
     white = [now[0]._replace(me=rng.integers(0, 2, now[0].me.shape) * 255.0) for _ in range(2)]                 # 有两条后面正好在闪
     assert np.abs(own([0.0, .2, .4, .6, .8], [now, now, now, white[:1], white[1:]], [kill]) - clean).max() < .1
     beside = [white[0]._replace(border=now[0].border + 30)] * 3                                                 # 左边对得上，右边对不上
-    assert np.array_equal(own([0.0, .2], [now, beside], [kill]), clean)
+    off = [white[0]._replace(left=now[0].left + 3)] * 3                        # 差了 3 格，叠起来会糊：没有更准的才用
+    assert np.array_equal(own([0.0, .2, .4], [now, beside, off], [kill]), clean) and own([.2], [off], [kill]).any()
 
 
 def test_a_name_not_seen_before_gets_a_number(place):
