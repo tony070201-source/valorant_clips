@@ -166,9 +166,10 @@ def test_recording_that_begins_in_the_middle_of_a_round():
 
 
 def test_the_first_kill_after_coming_back():
-    """死了以后 12 秒以内打死的第一个，才算是活过来打死的"""
+    """死了以后 14.8 秒以内打死的第一个，才算是活过来打死的"""
     assert rounds.comebacks([10.0, 30.0, 33.0, 60.0], [20.0, 48.0]) == {30.0: 20.0, 60.0: 48.0}
-    assert rounds.comebacks([10.0, 32.25], [20.0]) == rounds.comebacks([20.0], [20.0]) == rounds.comebacks([], [20.0]) == {}
+    assert rounds.comebacks([10.0, 34.75], [20.0]) == {34.75: 20.0}
+    assert rounds.comebacks([10.0, 35.0], [20.0]) == rounds.comebacks([20.0], [20.0]) == rounds.comebacks([], [20.0]) == {}
     assert rounds.comebacks([30.0], [25.0, 20.0]) == {30.0: 25.0}           # 又死了一次的，看后一次
 
 
