@@ -170,7 +170,7 @@ Clips go to `Highlights` inside the recordings folder, with a contact sheet per 
 
 ### Folders by account and kills
 
-With `"folders": ["account", "kills"]` every clip goes into a folder for the account it was played on, and inside that into one for its number of kills: `5杀`, `4杀` and so on. The other way round, or only one of the two, works as well. If a renamed recording gives one clip and its name speaks of more kills than were found, the folder follows the name, because the game sometimes counts the last one as an assist.
+With `"folders": ["account", "kills"]` every clip goes into a folder for the account it was played on, and inside that into one for its number of kills: `5杀`, `4杀` and so on. The other way round, or only one of the two, works as well. If a renamed recording gives one clip and its name speaks of more kills than were found, the folder follows the name, because the game sometimes counts the last one as an assist. If the name has several numbers, as in `almost ace 4k`, it is the smallest one that is enough.
 
 Your own name in the kill feed tells the account. The program does not read it but compares pictures. The name has the same place in each of your rows, so the middle value of all rows in a recording keeps its white letters, and the game behind them fades away. This small picture is compared with those of the names seen before. I checked this with 487 recordings, every one against every other: the likeness of two pictures was at least 0.57 for the same name and at most 0.54 for different ones. Two names that differ in a single letter could be taken for one.
 

@@ -121,6 +121,8 @@ def test_a_name_not_seen_before_gets_a_number(place):
     ("jett 3k", [3], True, True, 3), ("jett 4k", [5], True, True, 5),          # 名字里写少了的，听片子的
     ("jett 4k", [3], True, True, 4), ("neon ace", [4], True, True, 5),         # 写多了的，那一杀可能算成了助攻
     ("jett 1v5", [3], True, True, 3), ("jett 4k+2k", [2], True, False, 2), ("op flick", [1], True, True, 1),
+    ("almost ace 4k", [4], True, True, 4), ("jett 4k+2k", [2], True, True, 2), ("jett 4k+2k", [3], True, True, 4),
+    ("jett 4k+2k", [3], True, False, 3),                                       # 剪成了两个的，这一个本来就够数了
     ("Valorant 2026.01.01 - 10.00.00.01 9k", [2, 1], False, True, 3)])
 def test_the_folder_says_how_many_kills(name, kills, named, only, want):
     found = [Scene("x", [Kill(10.0 * i + j) for j in range(n)], False) for i, n in enumerate(kills)]

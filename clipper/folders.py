@@ -105,6 +105,8 @@ def place(r, named, found, only, names, conf):
         return re.sub(r"(?i)^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)", r"\1_", name)
 
     def kills():
-        """片子里有几杀。改过名的、只剪出一个的，名字里写得更多就听名字的：有时候那一杀游戏算成了助攻"""
-        return "%d杀" % max([sum(count(s.kills) for s in found), 1] + (said(r["name"])[:1] if named and only else []))
+        """片子里有几杀。改过名的、只剪出一个的，名字里写得更多就听名字的：有时候那一杀游戏算成了助攻。
+        名字里写了几个数的（almost ace 4k），听够得着的里面最少的那个"""
+        n = max(sum(count(s.kills) for s in found), 1)
+        return "%d杀" % min([x for x in said(r["name"]) if x >= n and named and only], default=n)
     return os.path.join("", *[dict(account=account, kills=kills)[x]() for x in conf["folders"]])
