@@ -74,7 +74,7 @@ The agents and the announcer speak as well, and the program does not tell them f
 
 ### What stays in one piece
 
-- **A clutch.** While you are the last one alive there is something to see even when nobody falls, so kills up to 20 seconds apart stay connected, and so does the rest of the round if it is decided that soon after the last kill.
+- **A clutch.** While you are the last one alive there is something to see even when nobody falls, so kills up to 20 seconds apart stay connected, and so does the rest of the round if it is decided that soon after the last kill. If you hold one place all the while and wait for them, 25 seconds are fine too. The name of the place above the minimap tells: in at least 80% of the pictures between the two kills it has to look the same. In my recordings 15 waits lie between 20 and 25 seconds; in 5 of them I held one place, and in the others I was on the move.
 - **An ultimate that is a weapon**: Jett's knives, Neon's beam and Chamber's rifle. If one of the kills was made with it, the whole time it was in your hand is kept. The corner with the bullets shows it: the knives and the beam have a symbol of their own there, and Chamber's rifle never has bullets in reserve. Putting it away for less than 10 seconds does not end it. A long walk before the first kill is left out, though: if the ultimate came out more than 10 seconds before it, the clip begins 6 seconds before the kill, like any other, or when the ultimate came out once more in those 10 seconds.
 - **Coming back to life.** With an ultimate like Clove's you can be killed, come back and kill somebody. Such a kill begins with your own death: the clip shows the 6 seconds before it, or 3 if this is its only kill, so you see how you died and how you came back. After a cut it may also come back 2 seconds before the first shot of the fight in which you die. This holds for the first kill within 12 seconds of the death. I found 13 of them, 4 to 11.4 seconds after it. If it takes longer, a teammate brought you back after a wait, and the clip begins before the kill as usual.
 
@@ -191,7 +191,7 @@ Copy `local_config.example.json` to `local_config.json`. That file stays on your
 | `skip_words` | Recordings with these words in their name are left alone, such as those of friends. A date and time leaves out a single recording |
 | `folders` | How clips are [sorted into folders](#folders-by-account-and-kills): `["account", "kills"]`, one of them, or `[]` for a single folder |
 | `accounts` | Which recordings belong to an account whose name cannot be seen or was taken for another: `{"first": ["2026.01.01 jett 3k"]}` |
-| `timing` | Seconds before a kill, after it, and after the last one if the end of the round is not seen; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all, and `calm` how far either end of such a cut may move to find a calm moment; `fade` is how long the sound takes to go down where a join or the end stays loud, and 0 leaves it alone; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill, and `talk` is how long any clip may wait at its end for somebody to finish a sentence, or for a gunfight to die down |
+| `timing` | Seconds before a kill, after it, and after the last one if the end of the round is not seen; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch, and `clutch_stay` in a clutch in which you hold one place; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all, and `calm` how far either end of such a cut may move to find a calm moment; `fade` is how long the sound takes to go down where a join or the end stays loud, and 0 leaves it alone; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill, and `talk` is how long any clip may wait at its end for somebody to finish a sentence, or for a gunfight to die down |
 | `plain_3k` | Whether three ordinary kills in a round are cut as well |
 | `flick_degrees`, `small_flick_degrees` | How far a flick must turn, and how far if one or two bullets were enough |
 | `one_tap` | Whether one taps are cut |
@@ -220,6 +220,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | `clipper/enemy.py` | Follow the enemy back from a sniper shot |
 | `clipper/alive.py` | Count who is still alive on each side |
 | `clipper/ability.py` | See when an ultimate is in the hand, and when the hands are busy with an ability or the spike |
+| `clipper/places.py` | Tell from the name above the minimap whether you stayed in one place |
 | `clipper/voice.py` | Measure how loud it is, and hear when somebody is talking |
 | `clipper/pick.py` | Choose the highlights |
 | `clipper/scan.py` | Read a recording once and keep the result |
@@ -243,7 +244,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 死斗这些没有回合的，只剪难的：甩枪、一枪爆头、扫射转移、一枪双杀、难打的狙，而且只要最后那一下，前面的是顺带录进来的。改过名的也一样，除非名字里写了几杀；一个难的都没有的，照旧剪最后那几杀。
 - 同一段连着存了好几遍的，只剪最新的一份。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
-- 每次击杀前留 6 秒、后留 5.5 秒。最后一杀以后一直留到下一回合开始以前，打完整场的留到 VICTORY、DEFEAT 放完；那以前开了菜单、切出去看别的，就停在那以前。要停的时候有人正说到一半，最多再等 5 秒让他说完；说个不停的，就在后一半时间里挑一个安静的地方停。还在开枪、很响的，往后放到静下来，也是最多 5 秒，可以放进下一回合。还是有点响的，声音渐弱。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着。
+- 每次击杀前留 6 秒、后留 5.5 秒。最后一杀以后一直留到下一回合开始以前，打完整场的留到 VICTORY、DEFEAT 放完；那以前开了菜单、切出去看别的，就停在那以前。要停的时候有人正说到一半，最多再等 5 秒让他说完；说个不停的，就在后一半时间里挑一个安静的地方停。还在开枪、很响的，往后放到静下来，也是最多 5 秒，可以放进下一回合。还是有点响的，声音渐弱。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着；一直守在同一个地方等人的，25 秒以内也连着（看小地图上面写的地名）。
 - 中间剪掉的，剪的那一下会挑平静的时候：没在放技能、换弹、下包或者拆包，游戏的声音也停了；有人在说话的，等他说完、停下来的那一下再剪。为了等到这样的时候，前后最多各多留 3.5 秒。还是很响的，声音先弱下去再起来，不会突然掐断。哪里都不平静、省得又不多的就不剪了；中间自己死过的除外，那只是在等重生。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
 - 死了开大招活过来又打死人的（比如 Clove）：从死之前 6 秒开始放，看得到是怎么死的、怎么活过来的；死之前在开枪的，从第一枪以前 2 秒开始。死后 12 秒以内打死的才算。

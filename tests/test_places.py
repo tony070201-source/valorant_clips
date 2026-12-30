@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""残局里隔得久的两杀，中间是不是一直守在同一个地方：看小地图上面写的地名。"""
+import numpy as np
+import pytest
+
+import fake
+from clipper import places, reader, scan
+from clipper.killfeed import Kill
+
+
+def shown(name, ground=120):
+    """画面上写着地名的那一块"""
+    return (name[..., :3] * (name[..., 3:] / 255) + ground * (1 - name[..., 3:] / 255)).astype(np.uint8)
+
+
+def test_the_name_of_a_place():
+    a, b = places.strokes(shown(fake.sign(1))), places.strokes(shown(fake.sign(2), 60))
+    assert a.sum() > 500 and b.sum() > 500
+    noisy = np.clip(shown(fake.sign(1), 90).astype(int) + np.random.default_rng(0).integers(-20, 20, (34, 300, 1)), 0, 255).astype(np.uint8)
+    noisy[:7] = 255                                                       # 上面几行是别的，不看
+    assert places.share([a] * 8 + [places.strokes(noisy)] * 2) == 1.0 and places.share([a] * 8 + [b] * 2) == .8
+
+
+def test_no_name_to_be_read():
+    empty, white, yellow = (np.full((34, 300, 3), c, np.uint8) for c in (120, 255, (255, 255, 120)))
+    assert all(places.strokes(x) is None for x in (empty, white, yellow))
+    a = places.strokes(shown(fake.sign(1)))
+    assert places.share([a] * 5 + [None] * 5) == 1.0 and places.share([a] * 5 + [None] * 6) == 0       # 一大半看不清
+    assert places.share([a] * 4) == places.share([]) == 0
+
+
+@pytest.fixture(scope="module")
+def waiting(tmp_path_factory):
+    """17 秒，一个打三个：第 2 秒和第 14 秒各一杀，第 10 秒走到了别的地方"""
+    d = tmp_path_factory.mktemp("waiting")
+    return fake.recording(str(d / "Valorant 2026.01.10 jett 2k.mp4"), 17, [2.0, 14.0], gun="vandal", shots=[1.875, 13.875],
+                          alive=[(0, 1, 3), (1.9, 1, 2), (13.9, 1, 1)], signs=[(0, 1), (10, 2)])
+
+
+def test_how_long_he_stayed_in_one_place(waiting, place):
+    r, _ = scan.load(waiting, place.store, place.work)
+    first, second = (scan.unpack(k) for k in r["kills"])
+    assert first.stayed is None and second.stayed == pytest.approx(8 / 12, abs=.04)
+
+
+def test_a_decoder_that_stops_halfway(waiting, monkeypatch):
+    """第一种办法只解出前面几张：换一种读全，不能只看前面就说他一直在那里"""
+    info, keys, real, calls = reader.probe(waiting), [2 + i / 4 for i in range(49)], reader.decode, []
+
+    def flaky(path, info, sheet, way, a, b, dense, on_frame):
+        calls.append(way)
+        return real(path, info, sheet, reader.CPU, a, b if way == "good" else a + 2, dense, on_frame)
+    monkeypatch.setattr(reader, "decode", flaky)
+    monkeypatch.setattr(reader, "ways", lambda info, dense: ["bad", "good", "never"])
+    assert places.stayed(waiting, info, keys) == pytest.approx(32 / 49, abs=.03) and calls == ["bad", "good"]
+    monkeypatch.setattr(reader, "ways", lambda info, dense: ["bad"])
+    assert places.stayed(waiting, info, keys) == 0 and places.stayed(waiting, info, []) == 0
+
+
+def test_only_long_waits_of_the_last_one_alive(monkeypatch):
+    """只回去看残局里隔 10 到 60 秒的，别的用不着：还有队友、本来就连着、太久、换了回合、看不清几打几"""
+    seen = []
+    monkeypatch.setattr(places, "stayed", lambda path, info, keys: seen.append((keys[0], keys[-1])) or .876)
+    kills = [Kill(t, before=t, alive=a) for t, a in (
+        (10, (2, 4)), (25, (2, 3)), (40, (1, 2)), (50, (1, 2)), (110, (1, 2)), (120.5, (1, 1)), (150, (1, 5)), (170, None), (190, (1, 2)))]
+    r = dict(kills=[scan.pack(k) for k in kills], keys=[t / 2 for t in range(400)], info={}, changes=[125.0])
+    scan.waits("", r)
+    assert [k["stayed"] for k in r["kills"]] == [None, None, .88, None, None, .88, None, None, .88]
+    assert seen == [(25, 40), (110, 120.5), (170, 190)]

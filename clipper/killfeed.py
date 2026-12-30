@@ -34,10 +34,10 @@ Row = namedtuple("Row", "slot line edge reach red teal border left name face mar
 class Kill(object):
     """自己的一次击杀"""
     __slots__ = ("t", "before", "last", "number", "ult", "early", "gun", "headshot", "wall", "place",
-                 "alive", "move", "foe")
+                 "alive", "stayed", "move", "foe")
 
     def __init__(self, t, before=None, last=None, number=0, ult=False, early=False,
-                 gun="", headshot=False, wall=False, place=(-1, -1), alive=None):
+                 gun="", headshot=False, wall=False, place=(-1, -1), alive=None, stayed=None):
         self.t = t               # 第一次看到这条提示的时间
         self.before = t if before is None else before       # 再上一张图的时间，那时还没有它
         self.last = t if last is None else last             # 最后一次看到
@@ -49,6 +49,7 @@ class Kill(object):
         self.wall = wall         # 穿墙
         self.place = place       # 这条提示的 (left, border)，用来在别的图里找到它
         self.alive = alive and tuple(alive)      # 打死他之前 (自己这边, 对方) 还活着几个，看不清是 None
+        self.stayed = stayed     # 残局里和自己上一杀隔得久的，中间有多少时间（0 到 1）待在同一个地方，见 places。没去看是 None
         self.move = None         # 怎么打的：moves.Move，看不清时是 None
         self.foe = None          # 狙击枪的击杀还有：敌人露头多久、跑多快，enemy.Foe
 

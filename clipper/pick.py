@@ -18,6 +18,7 @@ from .enemy import SNIPERS
 from .rounds import apart, choose, count, decided, died, hints, split_rounds
 
 MANY = 3                         # 一回合几杀以上算高光
+STAYED = .8                      # 两杀中间有这么多时间待在同一个地方，算是一直守在那里
 QUICK = (2, 2.0), (3, 10.0)      # 几杀在几秒之内，算连续击杀
 PISTOLS = {"ghost", "frenzy", "sheriff", "bandit", "headhunter"}
 # 本来就是一枪一个的，或者不是枪。小狙（marshal）打身体，有护甲的一发打不死，要爆头，所以不在里面
@@ -112,6 +113,12 @@ def clutch(kills, changes, won):
     return "1v%d" % against if over and over[0] in won or against > 1 and len(mine) > 1 else ""
 
 
+def linked(a, b, timing):
+    """残局里前后两杀中间不剪的：隔得不太久，或者再久一点，可是一直守在同一个地方等人"""
+    gap = b.time - a.time
+    return alone(b) and (gap <= timing["clutch_join"] or gap <= timing["clutch_stay"] and (b.stayed or 0) >= STAYED)
+
+
 def uses(held, kills, stops, timing):
     """同一个大招收起来一会儿又拿出来的，算同一次；不过前一次拿出来以后，要不太久就有击杀，不然全是跑路。
     拿出来很久才打死第一个的也一样，从第一杀算起。stops 是死了或者回合结束的时刻，隔着它的不算"""
@@ -134,7 +141,7 @@ def whole(s, held, timing, rounds={}, deaths=(), won=()):
     held 见 ability.stretches，timing 见 cutter.TIMING，rounds、deaths、won 见 cutter.segments。"""
     out, seconds, last, stay = [], timing["clutch_join"], s.kills[-1].time, timing["died"] - 1
     if not s.short:
-        out += [(a.time, b.time) for a, b in zip(s.kills, s.kills[1:]) if alone(b) and b.time - a.time <= seconds]
+        out += [(a.time, b.time) for a, b in zip(s.kills, s.kills[1:]) if linked(a, b, timing)]
     if not s.short and alone(s.kills[-1]):                    # 自己也死了、分出输赢了，先到哪个算哪个；打死他以前就有了的，不等
         over, until = decided(last, rounds, seconds)
         dead = died(last, over, deaths, won)

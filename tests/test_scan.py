@@ -175,14 +175,14 @@ def test_whole_matches_are_left_alone(tap, place, monkeypatch):
 
 
 def test_a_kill_survives_being_saved():
-    k = Kill(5.123456, 4.9, 9.8, 3, True, False, "sheriff", True, False, (300.0, 512.5), (1, 3))
+    k = Kill(5.123456, 4.9, 9.8, 3, True, False, "sheriff", True, False, (300.0, 512.5), (1, 3), .85)
     k.move, k.foe = Move(5.0, 5.0, 1, 33.3333, .1, 420.0), Foe(.25, 30.0, 12.3456, 4.0, None)
     back = scan.unpack(json.loads(json.dumps(scan.pack(k))))
-    assert back.foe == Foe(.25, 30.0, 12.346, 4.0, None) and back.alive == (1, 3)
+    assert back.foe == Foe(.25, 30.0, 12.346, 4.0, None) and back.alive == (1, 3) and back.stayed == .85
     assert (back.t, back.number, back.ult, back.gun, back.headshot) == (5.123, 3, True, "sheriff", True)
     assert tuple(back.place) == k.place and back.move.degrees == 33.333 and back.move.fired == 1
     plain = scan.unpack(scan.pack(Kill(1.0)))
-    assert plain.move is None and plain.foe is None and plain.alive is None
+    assert plain.move is None and plain.foe is None and plain.alive is None and plain.stayed is None
 
 
 def test_only_sniper_kills_are_followed_back(monkeypatch):
