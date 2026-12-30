@@ -70,7 +70,7 @@ def known(store):
 def whose(r, names, accounts):
     """这个录像是哪个帐号打的，也就是文件夹叫什么。没见过的是 None，看不清名字的是空的"""
     for account, recordings in accounts.items():
-        if r["name"] in recordings:
+        if os.path.normcase(r["name"]) in map(os.path.normcase, recordings):
             return account
     seen = picture(r)
     if seen is None:

@@ -202,6 +202,7 @@ def test_capitals_make_no_difference_on_windows(place):
             g.write(b"x")
     assert highlights.finished("jett 3k", place.out) == ["Jett 3K - highlight.mp4"]
     assert highlights.finished("Op", place.out) == ["op (1 of 2) - 3k.mp4", "OP (2 of 2) - 1tap.mp4"]
+    assert folders.whose(dict(name="Jett 3k", me=[]), [], {"mika": ["op", "jett 3K"]}) == "mika"
 
 
 def test_settings_for_folders(tmp_path, monkeypatch):
