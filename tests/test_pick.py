@@ -238,13 +238,14 @@ def test_what_is_never_cut_apart():
 
 
 def test_holding_one_place_in_a_clutch():
-    """残局里隔 20 到 25 秒的，中间一直守在同一个地方才连着；到处跑的、更久的、还有队友的，照旧剪开"""
-    def linked(gap, stayed, alive=(1, 2), **timing):
-        a, b = kill(10), kill(10 + gap, alive=alive)
+    """残局里隔 20 到 25 秒的，中间一直守在同一个地方才连着；到处跑的、更久的、中间还有队友的，照旧剪开"""
+    def linked(gap, stayed, alive=(1, 2), before=(1, 3), **timing):
+        a, b = kill(10, alive=before), kill(10 + gap, alive=alive)
         b.stayed = stayed
         return pick.whole(pick.Scene("2k", [a, b], False), [], dict(TIMING, **timing)) == [(10, 10 + gap)]
     assert linked(20, None) and linked(20, .1) and linked(20.25, .8) and linked(25, 1.0)
     assert not linked(20.25, .79) and not linked(20.25, None) and not linked(25.25, 1.0) and not linked(22, 1.0, (2, 2))
+    assert linked(20, None, before=(3, 3)) and not linked(22, 1.0, before=(3, 3)) and not linked(22, 1.0, before=None)
     assert linked(40, .9, clutch_stay=45) and not linked(22, 1.0, clutch_stay=0)
 
 

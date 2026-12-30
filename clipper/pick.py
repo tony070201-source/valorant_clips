@@ -114,9 +114,9 @@ def clutch(kills, changes, won):
 
 
 def linked(a, b, timing):
-    """残局里前后两杀中间不剪的：隔得不太久，或者再久一点，可是一直守在同一个地方等人"""
+    """残局里前后两杀中间不剪的：隔得不太久，或者再久一点，可是从前一杀起就只剩自己，一直守在同一个地方等人"""
     gap = b.time - a.time
-    return alone(b) and (gap <= timing["clutch_join"] or gap <= timing["clutch_stay"] and (b.stayed or 0) >= STAYED)
+    return alone(b) and (gap <= timing["clutch_join"] or alone(a) and gap <= timing["clutch_stay"] and (b.stayed or 0) >= STAYED)
 
 
 def uses(held, kills, stops, timing):
