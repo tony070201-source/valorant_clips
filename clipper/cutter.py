@@ -89,7 +89,7 @@ def said(b, t, talk, rounds, late):
     放进了下一回合的，至少放 FLASH 秒，不要只闪一下；到那时又有人在说话的，也等他说完。只剩 0.05 秒的是尾音，不为了它进下一回合。
     talk 是有人在说话的几段 [(从, 到)]"""
     stop = next((y for x, y in talk if x < b < y), b)
-    if stop - b < .05 and any(abs(b - until) < .01 for until in rounds.values()):
+    if stop - b < .05:
         return b
     into = next((until + FLASH for until in rounds.values() if b <= until < stop < until + FLASH), stop)
     if into > stop:

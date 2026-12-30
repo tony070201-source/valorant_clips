@@ -40,7 +40,7 @@ def stayed(path, info, keys):
         i = int(np.argmin(np.abs(np.array(keys) - t)))
         if abs(keys[i] - t) < .003:
             seen[i] = strokes(img)
-    for way in reader.ways(info, False) if len(keys) else ():
+    for way in reader.ways(info, False):
         if len(seen) < .9 * len(keys):                      # 有的解码器会中途停下，换一种再读
             reader.decode(path, info, PLACE, way, keys[0], keys[-1], False, on_frame)
     return share([seen.get(i) for i in range(len(keys))])
