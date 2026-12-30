@@ -76,6 +76,7 @@ The agents and the announcer speak as well, and the program does not tell them f
 
 - **A clutch.** While you are the last one alive there is something to see even when nobody falls, so kills up to 20 seconds apart stay connected, and so does the rest of the round if it is decided that soon after the last kill.
 - **An ultimate that is a weapon**: Jett's knives, Neon's beam and Chamber's rifle. If one of the kills was made with it, the whole time it was in your hand is kept. The corner with the bullets shows it: the knives and the beam have a symbol of their own there, and Chamber's rifle never has bullets in reserve. Putting it away for less than 10 seconds does not end it. A long walk before the first kill is left out, though: if the ultimate came out more than 10 seconds before it, the clip begins 6 seconds before the kill, like any other, or when the ultimate came out once more in those 10 seconds.
+- **Coming back to life.** With an ultimate like Clove's you can be killed, come back and kill somebody. Such a kill begins with your own death: the clip shows the 6 seconds before it, or 3 if this is its only kill, so you see how you died and how you came back. After a cut it may also come back 2 seconds before the first shot of the fight in which you die. This holds for the first kill within 12 seconds of the death. I found 13 of them, 4 to 11.4 seconds after it. If it takes longer, a teammate brought you back after a wait, and the clip begins before the kill as usual.
 
 If you die after the last kill, the clip ends 3.5 seconds later. From then on it would only show a teammate's view, so it makes no difference whether the round is still won. Only a win within 4 seconds of that kill is shown to its end. In the kill feed your own death is the mirror image of a kill: red on the left, your portrait with its yellow frame on the right. A ring where the colours meet means that you fell during an ultimate that brings you back, which does not count.
 
@@ -245,6 +246,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 每次击杀前留 6 秒、后留 5.5 秒。最后一杀以后一直留到下一回合开始以前，打完整场的留到 VICTORY、DEFEAT 放完；那以前开了菜单、切出去看别的，就停在那以前。要停的时候有人正说到一半，最多再等 5 秒让他说完；说个不停的，就在后一半时间里挑一个安静的地方停。还在开枪、很响的，往后放到静下来，也是最多 5 秒，可以放进下一回合。还是有点响的，声音渐弱。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着。
 - 中间剪掉的，剪的那一下会挑平静的时候：没在放技能、换弹、下包或者拆包，游戏的声音也停了；有人在说话的，等他说完、停下来的那一下再剪。为了等到这样的时候，前后最多各多留 3.5 秒。还是很响的，声音先弱下去再起来，不会突然掐断。哪里都不平静、省得又不多的就不剪了；中间自己死过的除外，那只是在等重生。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
+- 死了开大招活过来又打死人的（比如 Clove）：从死之前 6 秒开始放，看得到是怎么死的、怎么活过来的；死之前在开枪的，从第一枪以前 2 秒开始。死后 12 秒以内打死的才算。
 - 杀完以后自己死了：死后 3.5 秒就停，后面是队友的视角，赢没赢都不留。只有最后一杀以后 4 秒以内就赢了的，才留到赢。
 - 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。一个录像剪出两个的，名字里写着 `(1 of 2)` 和 `(2 of 2)`。已经有的成品不会被覆盖，想重剪就先删掉它；放在 `Highlights` 里的哪个文件夹都算有。
 - 想分文件夹放，就在设置里写 `"folders": ["account", "kills"]`：先按是哪个帐号打的，里面再按几杀。帐号看击杀提示里你自己的名字，没见过的先叫 `帐号 1`，在 `_scan/accounts.txt` 里改成你要的名字，几个写成一样的就放在一起；已经建好的文件夹要自己改名。游戏里隐藏了名字的都只写 Me，把那些录像写进 `accounts` 里。看不清名字的放在 `没认出帐号`。以前剪好的，下次运行会分进去，不重剪；按别的设置剪的留在外面，窗口里会说有几个。

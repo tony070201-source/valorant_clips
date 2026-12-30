@@ -5,7 +5,7 @@ import re
 from collections import namedtuple
 
 from . import ability, cutter, fade, files, folders, pick, reader, scan, twins
-from .rounds import count, hints
+from .rounds import comebacks, count, hints
 
 # 一个录像的处理结果，对应 report.csv 里的一行。files 是剪出了几个
 Result = namedtuple("Result", "state kills seconds gb note files", defaults=(0, 0.0, 0.0, "", 0))
@@ -69,12 +69,14 @@ def plan(r, named, conf):
     if r["away"]:                               # 切出去看别的了，和坏画面一样绕开，也不在里面下刀
         keys, dts = zip(*[(k, d) for k, d in zip(keys, dts) if not any(x < k < y for x, y in r["away"])] or [(), ()])
     damaged = [tuple(x) for x in r["damaged"] + r["away"]] + ([(-1e9, r["start"])] if r["start"] > .5 else [])
-    found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf, r["won"], damaged)
+    kills = [scan.unpack(k) for k in r["kills"]]
+    found = pick.scenes(r["name"], named, kills, r["changes"], conf, r["won"], damaged)
     rounds = dict(zip(r["changes"], r["until"]))                # 没有回合的模式是空的
+    back = {} if r["won"] is None else comebacks([k.time for k in kills], r["deaths"])           # 没有回合的，死了都会重生
     clips = [Clip(one, cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
         s, r["held"], timing, rounds, r["deaths"], r["won"] or ())) for s in one],
         keys, r["info"]["end"], rounds, damaged, timing, r["deaths"], r["won"] or (), r["fired"], r["talk"],
-        r["loud"], ability.busy(r["cast"], r["held"]), r["reloads"])) for one in found]
+        r["loud"], ability.busy(r["cast"], r["held"]), r["reloads"], back)) for one in found]
     clips = [c for c in clips if c.segs]
     return clips, "" if clips else why_not(r, found), keys, dts
 

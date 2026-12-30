@@ -235,14 +235,14 @@ def test_other_rules_do_not_care_about_the_shots():
 
 
 def calm(*noisy, cast=(), talk=(), reloads=(), level=-5, fired=((20.0, 20.0), (50.0, 50.0)), kills=(20.0, 50.0), scenes=None,
-         keys=KEYS, damaged=(), deaths=(), **timing):
+         keys=KEYS, damaged=(), deaths=(), back={}, **timing):
     """两杀隔 30 秒，本来留 [14, 22] 和 [48, 56]。noisy: 这几段里有声音，level 分贝，别的时候很静；
     cast、talk、reloads: 在放技能、有人在说话、在换弹的几段"""
     loud = [-40] * 800
     for a, b in noisy:
         loud[int(round(a * 10)):int(round(b * 10))] = [level] * int(round((b - a) * 10))
     return cutter.segments(scenes or [(list(kills), False)], keys, 80.0, {}, damaged, dict(cutter.TIMING, **timing), deaths,
-                           fired=fired, talk=talk, loud=loud, cast=cast, reloads=reloads)
+                           fired=fired, talk=talk, loud=loud, cast=cast, reloads=reloads, back=back)
 
 
 @pytest.mark.parametrize("noisy, cast, stop, go", [
@@ -623,6 +623,29 @@ def test_a_death_that_is_not_at_the_end():
     assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=[19.75]) == [[17.0, 23.0]]
 
 
+def test_a_kill_after_coming_back_begins_before_his_death():
+    """死了开大招活过来才打死的（比如 Clove）：从死以前 6 秒放起，看得到是怎么死的、怎么活过来的。只剪几秒的，是死以前 3 秒"""
+    def segs(*kills, died=55.0, short=False, **more):
+        return cutter.segments([(list(kills), short)], KEYS, 80.0, deaths=[died], back={60.0: died}, **more)
+    assert segs(60.0) == [[49.0, 66.0]] and segs(60.0, short=True) == [[52.0, 63.0]]
+    assert segs(20.0, 60.0) == [[14.0, 25.5], [49.0, 66.0]]
+    shots = lambda *t: dict(fired=[(x, x) for x in t])
+    assert segs(20.0, 60.0, **shots(20.0, 54.0, 60.0)) == [[14.0, 22.0], [52.0, 66.0]]              # 死以前开过枪的，从第一枪以前 2 秒
+    assert segs(20.0, 60.0, **shots(20.0, 58.0, 60.0)) == [[14.0, 22.0], [49.0, 66.0]]              # 活过来以后才开的枪不算
+    assert segs(44.75, 60.0, **shots(44.75, 55.0, 60.0)) == [[38.75, 46.75], [53.0, 66.0]]          # 10 秒也从死的时候算起
+    assert segs(45.0, 60.0, **shots(45.0, 55.0, 60.0)) == [[39.0, 66.0]]
+    assert segs(20.0, 60.0, 62.0, damaged=[(56.0, 57.0)]) == [[14.0, 25.5], [57.0, 68.0]]           # 坏画面还是要绕开
+    both = [([20.0], False), ([60.0], True)]                                                       # 前一处高光还是停在它自己的结尾
+    assert cutter.segments(both, KEYS, 80.0, deaths=[55.0], back={60.0: 55.0}) == [[14.0, 26.0], [52.0, 63.0]]
+
+
+def test_a_death_that_is_shown_does_not_force_a_cut():
+    """中间只剪得掉 7 秒，两头怎么剪都很响：不剪。他死的那一下在后一段里，剪掉的不是队友的视角"""
+    noise, more = ((20.0, 23.4), (28.0, 31.0)), dict(kills=(20.0, 40.0), fired=((20.0, 20.0), (31.0, 31.0), (40.0, 40.0)), deaths=[31.0])
+    assert calm(*noise, back={40.0: 31.0}, **more) == [[14.0, 46.0]]
+    assert calm(back={40.0: 31.0}, **more) == [[14.0, 22.0], [29.0, 46.0]]
+
+
 def test_some_stretches_are_never_cut():
     """残局、一整个技能：中间不剪，头尾各多留一秒，中间死没死都一样；坏画面还是要绕开"""
     whole = [(12.0, 52.0)]
@@ -661,6 +684,15 @@ def test_a_round_that_cannot_be_cut_is_no_clip(place):
     assert clips == [] and "坏掉" in why
     (c,), why, _, _ = highlights.plan(dict(r, damaged=[(15.0, 21.0)]), True, place.conf)
     assert c.segs == [[21.0, 28.0]] and why == ""
+
+
+def test_coming_back_is_only_for_modes_with_rounds(place):
+    """死斗里死了都会重生，跟大招没关系：照样从击杀以前 6 秒开始"""
+    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (30.0, 32.0)], changes=[], won=[], until=[], away=[], deaths=[22.0], held=[],
+             fired=[], talk=[], loud=[], cast=[], reloads=[], keys=KEYS, dts=KEYS, damaged=[], holes=[], start=0.0, info=dict(end=80.0))
+    for won, start in ([], 16.0), (None, 24.0):
+        (c,), _, _, _ = highlights.plan(dict(r, won=won), True, place.conf)
+        assert c.segs == [[start, 38.0]]
 
 
 def test_nothing_is_shown_of_what_he_looked_away_to(place):
