@@ -93,7 +93,7 @@ def said(b, t, talk, rounds, late):
     over, most = finished(b), b + t["talk"]
     stop = min(over, most)
     for until in rounds.values():
-        if b <= until < stop < until + FLASH:
+        if b <= until < stop:
             stop = until if over - until < .3 else max(min(finished(until + FLASH), most), until + FLASH)
             break
     return max(b, min(stop, late))

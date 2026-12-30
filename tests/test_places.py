@@ -35,6 +35,11 @@ def test_names_that_look_alike():
     assert share(255, np.s_[12:16, 214:218]) == .8 and share(255, np.s_[12:15, 214:217]) == 1.0
     assert share((0, 1)) == share((1, -1)) == 1.0 and share((0, 3)) == .8
     assert share(255, np.s_[9:29, 226:250]) == share(255, np.s_[30:31, 100:140]) == 1.0          # 右边隔得远的、下面的小地图，都不是地名
+    short = shown(fake.sign(1))
+    short[:, 140:] = 120
+    line = short.copy()
+    line[20, 160:290] = 255                                               # 一条细线比地名还长，可是笔画没有它多
+    assert np.array_equal(places.strokes(line), places.strokes(short))
 
 
 def test_no_name_to_be_read():

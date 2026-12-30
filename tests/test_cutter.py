@@ -511,9 +511,10 @@ def test_a_single_kill_does_not_run_into_the_next_round_either():
 
 def test_the_second_of_the_next_round_may_take_longer():
     """5 秒以内说得完，可是进了下一回合还放不满 1 秒：多等一点，不能只闪一下，也不能不让他说完"""
-    def stop(*talk, **timing):
-        return cutter.segments([([20.0], True)], KEYS, 80.0, {20.85: 27.6}, timing=dict(cutter.TIMING, **timing), talk=talk)[-1][1]
+    def stop(*talk, until=27.6, **timing):
+        return cutter.segments([([20.0], True)], KEYS, 80.0, {20.85: until}, timing=dict(cutter.TIMING, **timing), talk=talk)[-1][1]
     assert stop((22.0, 28.0)) == 28.6 and stop((22.0, 27.8)) == 27.6 and stop((22.0, 26.9)) == 27.0
+    assert stop((22.0, 28.6), until=27.8) == 28.8             # 5 秒到了还没说完，可是再一会就说完了
     assert stop((22.0, 40.0)) == stop((22.0, 28.0), (28.3, 40.0)) == 25.5             # 那时还有人在说个不停的，照旧只等一半
     assert stop((22.0, 28.0), talk=0) == 23.0
 

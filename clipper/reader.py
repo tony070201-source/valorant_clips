@@ -288,8 +288,7 @@ def read(path, info, sheet, sink, seconds=420):
         else:
             spans.append([a, b])
     for a, b in spans:
-        if len(moments(a, b)):
-            fetch(path, info, sheet, moments(a, b), True, take, res, stop_at)
+        fetch(path, info, sheet, moments(a, b), True, take, res, stop_at)
     res.holes = gaps(res.times, res.start, end, res.damaged)
     if len(good) and not got.any():               # 关键帧太稀，走的是完整解码：索引里的关键帧照样能用来剪
         got[:] = True
