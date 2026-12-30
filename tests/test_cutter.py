@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -783,6 +784,16 @@ def test_temporary_files_stay_out_of_the_synced_folder(place):
     os.makedirs(os.path.join(place.work, "0123456789abcdef" * 2, "x"))
     files.workdir(place.base, place.out)
     assert os.listdir(place.work) == []                       # 上次中途关掉留下的，清掉
+
+
+def test_temporary_files_when_the_clips_go_to_another_drive(place, monkeypatch):
+    """用完整个删掉的文件夹：不能正好是谁自己建的"""
+    real, mine = os.stat, os.path.join(place.out, "_tmp")
+    os.makedirs(mine)
+    with monkeypatch.context() as m:
+        m.setattr(files.os, "stat", lambda p, **kw: SimpleNamespace(st_mode=real(p, **kw).st_mode, st_dev=str(p).startswith(place.out)))
+        work = files.workdir(place.base, place.out)
+    assert os.path.dirname(work) == place.out and work != mine and os.path.isdir(work)
 
 
 def test_waits_while_another_program_holds_the_file(monkeypatch):
