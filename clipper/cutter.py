@@ -86,12 +86,15 @@ def ending(last, t, rounds, deaths, won):
 
 def said(b, t, talk, rounds, late):
     """本来停在 b，那时有人正说到一半：等他说完，最多再等 t["talk"] 秒，也不晚过 late（见 ending）。
-    b 是下一回合开始以前的，最后一个字已经说完、只剩一点尾音的，不值得为了它闪进下一回合，就停在 b。
+    放进了下一回合的，至少放 FLASH 秒，不要只闪一下；到那时又有人在说话的，也等他说完。只剩 0.05 秒的是尾音，不为了它进下一回合。
     talk 是有人在说话的几段 [(从, 到)]"""
-    y = next((y for x, y in talk if x < b < y), b)
-    if y - b < .3 and any(abs(b - until) < .01 for until in rounds.values()):
+    stop = next((y for x, y in talk if x < b < y), b)
+    if stop - b < .05 and any(abs(b - until) < .01 for until in rounds.values()):
         return b
-    return max(b, min(y, b + t["talk"], late))
+    into = next((until + FLASH for until in rounds.values() if b <= until < stop < until + FLASH), stop)
+    if into > stop:
+        stop = next((y for x, y in talk if x < into < y), into)
+    return max(b, min(stop, b + t["talk"], late))
 
 
 def unbroken(whole, kills, damaged, rounds):

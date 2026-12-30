@@ -58,13 +58,13 @@ A clip of a single kill shows 3 seconds before it and 3 after it.
 
 If you are alive at the end of the round, you see all of it. The clip goes on to the last picture before [the next round begins](#reading-the-clock), which is usually 7 seconds after the round was decided. After the last round of a game that is when VICTORY or DEFEAT has gone. If the round is not decided within 15 seconds of the last kill, the clip stops 6 seconds after that kill.
 
-If somebody [is talking](#hearing-speech) when a clip is about to stop, it waits up to 5 seconds for the end of the sentence, even if this shows a little of the next round. In my clips that happens 99 times in 498, for 1.35 seconds in the median case. Whoever still talks after 5 seconds is not waited for: the clip stops at a quiet moment in the second half of that time.
+If somebody [is talking](#hearing-speech) when a clip is about to stop, it waits up to 5 seconds for the end of the sentence, even if this shows a little of the next round. At least a second of that is shown then, because a shorter glimpse looks like a fault, and if somebody is talking again at the end of that second, the clip waits for them as well. In my clips somebody is waited for 111 times in 503, for 1.3 seconds in the median case. Whoever still talks after 5 seconds is not waited for: the clip stops at a quiet moment in the second half of that time.
 
-A clip does not stop in the middle of a gunfight either. If it is louder than −6 dB at that moment, it goes on until the sound has dropped to −12 dB and nobody is halfway through a sentence, again for up to 5 seconds. In both cases the sooner it stops the better: one more second has to make it at least 3 dB quieter. When this leads into the next round, at least a second of that is shown, because a shorter glimpse looks like a fault. 42 clips go on like this, for 1.8 seconds in the median case. If it never gets that quiet, or if the loud thing was somebody who has just finished a sentence, the clip stops where it would have.
+A clip does not stop in the middle of a gunfight either. If it is louder than −6 dB at that moment, it goes on until the sound has dropped to −12 dB and nobody is halfway through a sentence, again for up to 5 seconds. In both cases the sooner it stops the better: one more second has to make it at least 3 dB quieter. Here, too, at least a second of the next round is shown or nothing of it. 43 clips go on like this, for 1.8 seconds in the median case. If it never gets that quiet, or if the loud thing was somebody who has just finished a sentence, the clip stops where it would have.
 
 After your own death nothing is waited for: the clip stops [3.5 seconds later](#what-stays-in-one-piece).
 
-A clip that is still louder than −15 dB when it stops fades out in its last 0.4 seconds, in the same way as [a loud join](#between-two-fights). 231 of the 497 do.
+A clip that is still louder than −15 dB when it stops fades out in its last 0.4 seconds, in the same way as [a loud join](#between-two-fights). 231 of the 503 do.
 
 ### Hearing speech
 
@@ -244,7 +244,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 死斗这些没有回合的，只剪难的：甩枪、一枪爆头、扫射转移、一枪双杀、难打的狙，而且只要最后那一下，前面的是顺带录进来的。改过名的也一样，除非名字里写了几杀；一个难的都没有的，照旧剪最后那几杀。
 - 同一段连着存了好几遍的，只剪最新的一份。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
-- 每次击杀前留 6 秒、后留 5.5 秒。最后一杀以后一直留到下一回合开始以前，打完整场的留到 VICTORY、DEFEAT 放完；那以前开了菜单、切出去看别的，就停在那以前。要停的时候有人正说到一半，最多再等 5 秒让他说完；说个不停的，就在后一半时间里挑一个安静的地方停。还在开枪、很响的，往后放到静下来，也是最多 5 秒，可以放进下一回合。还是有点响的，声音渐弱。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着；一直守在同一个地方等人的，25 秒以内也连着（看小地图上面写的地名）。
+- 每次击杀前留 6 秒、后留 5.5 秒。最后一杀以后一直留到下一回合开始以前，打完整场的留到 VICTORY、DEFEAT 放完；那以前开了菜单、切出去看别的，就停在那以前。要停的时候有人正说到一半，最多再等 5 秒让他说完；说个不停的，就在后一半时间里挑一个安静的地方停。还在开枪、很响的，往后放到静下来，也是最多 5 秒。这样放进下一回合的，至少放 1 秒，不会只闪一下。还是有点响的，声音渐弱。两杀隔 10 秒以内一直连着；隔得更久的，中间走路的那段剪掉：打完 2 秒就剪，下次开枪以前 2 秒接上（看子弹数知道什么时候在开枪）。能剪掉的不超过 6 秒就不剪，省不了时间，看着还像卡了一下。残局里 20 秒以内都连着；一直守在同一个地方等人的，25 秒以内也连着（看小地图上面写的地名）。
 - 中间剪掉的，剪的那一下会挑平静的时候：没在放技能、换弹、下包或者拆包，游戏的声音也停了；有人在说话的，等他说完、停下来的那一下再剪。为了等到这样的时候，前后最多各多留 3.5 秒。还是很响的，声音先弱下去再起来，不会突然掐断。哪里都不平静、省得又不多的就不剪了；中间自己死过的除外，那只是在等重生。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
 - 死了开大招活过来又打死人的（比如 Clove）：从死之前 6 秒开始放，看得到是怎么死的、怎么活过来的；死之前在开枪的，从第一枪以前 2 秒开始。死后 12 秒以内打死的才算。
