@@ -75,8 +75,8 @@ def died(last, over, deaths, won):
 
 def comebacks(times, deaths):
     """死了又活过来（比如用了 Clove 的大招），接着打死的第一个：{什么时候打死的: 自己是什么时候死的}。times 是每次击杀的时间。
-    隔得更久的不算：多半是等了一阵才被队友救起来，或者已经换了回合"""
-    first = [(min((k for k in times if d < k <= d + BACK), default=None), d) for d in sorted(deaths)]
+    隔得更久的不算：多半是等了一阵才被队友救起来，或者已经换了回合。差不到半秒的是同时打死对方，还没活过来"""
+    first = [(min((k for k in times if d + .5 < k <= d + BACK), default=None), d) for d in sorted(deaths)]
     return {k: d for k, d in first if k is not None}
 
 

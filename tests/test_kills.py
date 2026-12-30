@@ -171,6 +171,7 @@ def test_the_first_kill_after_coming_back():
     assert rounds.comebacks([10.0, 34.75], [20.0]) == {34.75: 20.0}
     assert rounds.comebacks([10.0, 35.0], [20.0]) == rounds.comebacks([20.0], [20.0]) == rounds.comebacks([], [20.0]) == {}
     assert rounds.comebacks([30.0], [25.0, 20.0]) == {30.0: 25.0}           # 又死了一次的，看后一次
+    assert rounds.comebacks([20.5, 33.0], [20.0]) == {33.0: 20.0} and rounds.comebacks([20.75, 33.0], [20.0]) == {20.75: 20.0}      # 同时打死对方的不算
 
 
 def test_more_than_five_in_a_round():
