@@ -95,7 +95,8 @@ def made(out):
     """已经有的成品，不管在里面哪个文件夹里：{文件名: 从 out 算起的路径}。同名的算外面那个，Windows 上大小写不同也是同名"""
     have = {}
     for folder, inside, names in os.walk(out):
-        inside[:] = [d for d in inside if not d.startswith("$")]              # 成品直接放在一个盘里的，别去翻回收站
+        if folder == out:                                                     # 成品直接放在一个盘里的，别去翻回收站
+            inside[:] = [d for d in inside if d.lower() != "$recycle.bin"]
         for n in names:
             have.setdefault(os.path.normcase(n), os.path.relpath(os.path.join(folder, n), out))
     return have

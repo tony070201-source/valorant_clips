@@ -140,8 +140,8 @@ def test_folders_inside_each_other():
 
 def test_a_clip_is_found_in_whatever_folder_it_lies(match, tmp_path, monkeypatch):
     name = scan.stem(match)
-    place = Place(tmp_path, folders=["account", "kills"], accounts={"_mika": [name]})
-    clip, file = os.path.join("_mika", "3杀", name + " - highlight.mp4"), name + " - highlight.mp4"
+    place = Place(tmp_path, folders=["account", "kills"], accounts={"$mika": [name]})
+    clip, file = os.path.join("$mika", "3杀", name + " - highlight.mp4"), name + " - highlight.mp4"
     at = lambda *p: os.path.join(place.out, *p)
     assert highlights.do_one(match, True, place.job).state == "剪好" and highlights.finished(name, place.out) == [clip]
     assert highlights.do_one(match, True, place.job).state == "已有" and highlights.recall(match, True, place.job).files == 1
