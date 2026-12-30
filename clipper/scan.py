@@ -199,7 +199,7 @@ def waits(path, r):
     kills = [unpack(k) for k in r["kills"]]
     for a, b, saved in zip(kills, kills[1:], r["kills"][1:]):
         if b.alive and b.alive[0] == 1 and places.SHORT < b.time - a.time < places.LONG and not apart(a, b, r["changes"]):
-            saved["stayed"] = round(places.stayed(path, r["info"], [t for t in r["keys"] if a.time <= t <= b.time]), 2)
+            saved["stayed"] = round(places.stayed(path, r["info"], r["keys"], a.time, b.time), 2)
 
 
 def pack(k):

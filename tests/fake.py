@@ -236,7 +236,7 @@ def sign(seed):
     """小地图上面写的地名：白字，周围是透明的，300 x 34 像素。写的不是真的字，一个 seed 是一个地方"""
     a = np.zeros((34, 300, 4))
     a[..., :3] = 255
-    a[9:29, 90:210, 3] = 255 * np.kron(np.random.default_rng(seed).random((5, 30)) < .4, np.ones((4, 4)))
+    a[9:29, 90:210, 3] = 255 * np.kron(np.random.default_rng(seed).random((5, 30)) < .3, np.ones((4, 4)))
     return a
 
 
