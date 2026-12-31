@@ -1,48 +1,6 @@
 # -*- coding: utf-8 -*-
-"""分回合：看顶上的比分什么时候变，再挑出要剪的那一回合。"""
+"""分回合，再挑出要剪的那一回合。"""
 import re
-
-import numpy as np
-
-
-def _blur(a, r):
-    k = 2 * r + 1
-    c = np.cumsum(np.cumsum(np.pad(np.pad(a, r, mode="edge"), ((1, 0), (1, 0))), 0), 1)
-    return (c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) / (k * k)
-
-
-def score_digits(img):
-    """比分那一块（360 x 44）里，左右两个比分数字的白色笔画"""
-    low = img.min(-1).astype(np.float32)                 # 白色笔画在三个通道里都亮
-    hp = np.clip(low - _blur(low, 7), 0, None)[8:40]
-    return np.stack([hp[:, 26:62], hp[:, 300:336]])
-
-
-def round_changes(ts, digits):
-    """比分数字变化的时刻（= 一回合结束）。digits 是每个时间的 score_digits"""
-    n = len(ts)
-    if n < 10:
-        return []
-    k = int(np.clip(round(3.0 / max(float(np.median(np.diff(ts))), .05)), 4, 14))
-    sim = np.ones(n)
-    for side in (0, 1):
-        q = np.array([d[side].ravel() for d in digits])
-        q = q - q.mean(1, keepdims=True)
-        q /= np.linalg.norm(q, axis=1, keepdims=True) + 1e-3
-        for i in range(k, n - 3):
-            a, b = np.median(q[i - k:i], 0), np.median(q[i:i + k], 0)
-            sim[i] = min(sim[i], float((a * b).sum() /
-                                       (np.linalg.norm(a) * np.linalg.norm(b) + 1e-6)))
-    out, i = [], 0
-    while i < n:
-        if sim[i] < .78:
-            j = i
-            while j + 1 < n and sim[j + 1] < .78:
-                j += 1
-            out.append(float(ts[i + int(sim[i:j + 1].argmin())]))
-            i = j
-        i += 1
-    return out
 
 
 def _numbered(kills):
@@ -61,11 +19,13 @@ def _numbered(kills):
     return same, first
 
 
+def apart(a, b, changes):
+    """a 和后面的 b 是不是隔着一回合结束。比分变了以后 9 秒内的击杀仍算上一回合"""
+    return b.time - a.time > 100 or any(a.time - 3 < c and b.time > c + 9 for c in changes)
+
+
 def split_rounds(kills, changes):
-    """把击杀按回合分组。先信游戏标的数字，数字看不出来的再看比分：
-    比分变了以后 9 秒内的击杀仍算上一回合。"""
-    def apart(a, b):
-        return b.time - a.time > 100 or any(a.time - 3 < c and b.time > c + 9 for c in changes)
+    """把击杀按回合分组。先信游戏标的数字，数字看不出来的再看比分"""
     counted = [k for k in kills if not k.ult]
     same, first = _numbered(counted)
     groups = []
@@ -78,16 +38,16 @@ def split_rounds(kills, changes):
         elif i in first:
             new = True
         elif not k.number:                                 # 该标数字却没标，说明换回合了
-            new = len(g) >= 2 or g[-1].number > 0 or apart(g[-1], k)
+            new = len(g) >= 2 or g[-1].number > 0 or apart(g[-1], k, changes)
         else:
-            new = g[-1].number >= k.number or apart(g[-1], k)
+            new = g[-1].number >= k.number or apart(g[-1], k, changes)
         if new:
             groups.append([])
         groups[-1].append(k)
     for k in kills:                                        # 对方大招里的那些不算数，跟着最近的一杀走
         if k.ult:
             near = [(abs(k.time - x.time), i) for i, g in enumerate(groups) for x in g
-                    if not apart(*sorted((k, x), key=lambda v: v.time))]
+                    if not apart(*sorted((k, x), key=lambda v: v.time), changes)]
             if near:
                 g = groups[min(near)[1]]
                 g.append(k)

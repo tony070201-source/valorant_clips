@@ -124,6 +124,39 @@ def find_rows(feed):
     return out
 
 
+# ---------------------------------------------------------------- 自己被打死
+def find_fall(feed):
+    """一张图里有没有自己被打死的那一行：左边红、右边绿，最右边是自己的头像，有黄边。
+    没有返回 None。有就返回交界那里多像有个圆圈：大招里倒下、还会站起来的有圆圈，不是真死。"""
+    for k in range(ROWS):
+        p = feed[ROW0 + ROW_PITCH * k:ROW0 + ROW_PITCH * k + ROW_H]
+        if outline(p[:, 1::2]).sum() < 20:
+            continue
+        y, t, r = masks(p[4:ROW_H - 4])
+        if np.minimum(y[:13, 640:].mean(0), y[13:, 640:].mean(0)).max() < .5:       # 右边那一竖：不是 0 就是 1
+            continue
+        ct, cr = (np.cumsum(np.r_[0, m.mean(0)]) for m in (t, r))
+        b, n = np.arange(120, 686), 34                      # 左边一段最红、右边一段最绿的地方
+        both = np.minimum(cr[b] - cr[b - n], ct[b + n] - ct[b]) / n
+        border = int(b[both.argmax()])
+        if both.max() > .4 and outline(p)[border:712].mean() > .4:
+            low, near = p.min(-1), slice(border - 30, border + 44)
+            return float(min((low[:3, near] > 150).mean(), (low[-3:, near] > 150).mean()))
+    return None
+
+
+def deaths(times, seen):
+    """自己什么时候死的。seen 是每个时间的 find_fall。一条提示停不到 5 秒，隔了更久的是另一次；只闪了一下的不算。"""
+    found = []
+    for t, ring in zip(times, seen):
+        if ring is None:
+            continue
+        if not found or t - found[-1][-1][0] >= PAUSE:
+            found.append([])
+        found[-1].append((float(t), ring))
+    return [f[0][0] for f in found if len(f) > 1 and np.median([ring for _, ring in f]) < .12]
+
+
 # ---------------------------------------------------------------- 标的是第几杀
 NUMERALS = [(int(n), a) for n, a in SHAPES["numeral"]]
 _H, _W = NUMERALS[0][1].shape
