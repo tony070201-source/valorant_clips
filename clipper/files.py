@@ -12,9 +12,10 @@ CONFIG = os.path.join(ROOT, "local_config.json")            # 只留在自己电
 
 DEFAULTS = {
     "captures": None,               # 录像所在的文件夹，不写就用这个程序所在文件夹的上一层
+    "more_captures": [],            # 别的文件夹里也有录像的话写在这里，比如 ["E:/captures"]，成品还是放在一起
     "output": "Highlights",         # 成品放哪儿：录像文件夹里的一个文件夹名，或者完整路径
     "store": "_scan",               # 识别结果放哪儿：这个程序旁边的一个文件夹名，或者完整路径
-    "skip_words": ["teammate", "friend"],                   # 名字里带这些词的不剪（队友、朋友的）
+    "skip_words": ["teammate", "friend"],                   # 名字里带这些词的不剪（队友、朋友的，或者哪个录像不想剪）
     "timing": {},                   # 每次击杀前后留几秒，见 cutter.TIMING
     # 没改过名的录像里，哪些算高光
     "plain_3k": False,              # 一回合 3 杀，但是没有甩枪、连续击杀这些的，要不要剪
@@ -29,38 +30,40 @@ def settings():
     """本机设置：local_config.json 里写了的用它，没写的用默认值"""
     try:
         with open(CONFIG, encoding="utf-8-sig") as f:
-            return dict(DEFAULTS, **json.load(f))
+            conf = dict(DEFAULTS, **json.load(f))
     except FileNotFoundError:
         return dict(DEFAULTS)
     except ValueError as e:
         raise SystemExit("local_config.json 里有写错的地方：%s" % e)
+    for k in ("more_captures", "skip_words"):
+        conf[k] = [conf[k]] if isinstance(conf[k], str) else conf[k]        # 只有一个时，忘了写方括号也行
+    return conf
 
 
-def collect(base, skip_words):
-    """返回 (改过名的, 没改过名的, 朋友的)，都是完整路径"""
-    named, unnamed, friends = [], [], []
-    val = os.path.join(base, "Valorant")
-    for folder in (val, base):
-        if not os.path.isdir(folder):
-            continue
-        for n in os.listdir(folder):
-            p, low = os.path.join(folder, n), n.lower()
-            if not low.endswith(".mp4") or not os.path.isfile(p):
+def collect(bases, skip_words):
+    """bases 是放录像的几个文件夹。返回 (改过名的, 没改过名的, 名字里有 skip_words 的)，都是完整路径。
+    同一个录像几个文件夹里都有，只算第一个。"""
+    named, unnamed, skipped, seen = [], [], [], set()
+    for folder in [os.path.join(b, sub) for b in bases for sub in ("Valorant", "")]:
+        for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            p, low, raw = os.path.join(folder, n), n.lower(), bool(UNNAMED.search(n))
+            if not low.endswith(".mp4") or not os.path.isfile(p) or low in seen:
                 continue
-            if UNNAMED.search(n):
-                if low.startswith("valorant"):
-                    unnamed.append(p)
-            elif folder == val:
-                (friends if any(w.lower() in low for w in skip_words) else named).append(p)
+            if not low.startswith("valorant") if raw else os.path.basename(folder) != "Valorant":
+                continue                                    # 别的游戏的
+            seen.add(low)
+            (skipped if any(w.lower() in low for w in skip_words) else unnamed if raw else named).append(p)
     key = os.path.basename
     return (sorted(named, key=key, reverse=True), sorted(unnamed, key=key, reverse=True),
-            sorted(friends, key=key))
+            sorted(skipped, key=key))
 
 
-def home_of(path):
+def home_of(path, conf):
     """单独一个录像属于哪个录像文件夹：成品要和别的放在一起"""
     folder = os.path.dirname(os.path.abspath(path))
-    return os.path.dirname(folder) if os.path.basename(folder).lower() == "valorant" else folder
+    home = os.path.dirname(folder) if os.path.basename(folder).lower() == "valorant" else folder
+    more = [os.path.normcase(os.path.abspath(m)) for m in conf["more_captures"]]
+    return os.path.abspath(conf["captures"]) if conf["captures"] and os.path.normcase(home) in more else home
 
 
 def patiently(action, *args, seconds=30):

@@ -72,13 +72,49 @@ def test_everything(home, monkeypatch, capsys):
     assert md5(val) == before                                           # 原片都没动
     assert not os.path.exists(home / "_valorant_clips_tmp")
     said = capsys.readouterr().out
-    assert "要剪 3 个" in said and "朋友的 1 个没剪" in said
+    assert "要剪 3 个" in said and "skip_words 的 1 个没剪" in said
     assert "要剪 3 个" in (home / "_scan" / "log.txt").read_text(encoding="utf-8")
     # 再双击一次：剪好的不会重剪，清单里还是每个录像一行
     kept = md5(str(home / "captures" / "Highlights" / "_check"))
     again, rows2 = start(monkeypatch, home, "--all")
     assert again == clips and rows2 == rows
     assert kept.keys() == md5(str(home / "captures" / "Highlights" / "_check")).keys()
+
+
+def test_the_list_catches_up_after_an_interrupted_run(home, monkeypatch):
+    """上次剪到一半就关掉了，或者清单一直被表格软件占着：下次把少的行补上，成品不重剪"""
+    with monkeypatch.context() as m:
+        m.setattr(cli.Report, "write", lambda *a, **kw: False)
+        clips, rows = start(m, home, "--all")
+    assert len(clips) == 3 and rows == {}
+    out = home / "captures" / "Highlights"
+    before = {n: os.stat(out / n).st_mtime_ns for n in clips}
+    again, rows = start(monkeypatch, home, "--all")
+    assert again == clips and {n: os.stat(out / n).st_mtime_ns for n in clips} == before
+    assert sorted(r["结果"] for r in rows.values()) == ["出错", "剪好", "剪好", "剪好", "没剪"]
+    r = rows["VALORANT   2026-01-02 10-00-00"]
+    assert r["击杀"] == "3" and "3k 1 处" in r["说明"] and "原片 " in r["说明"] and float(r["GB"]) > 0
+
+
+def test_a_clip_from_older_settings_is_listed_as_it_is(home, monkeypatch):
+    clips, rows = start(monkeypatch, home, "--named")
+    os.remove(home / "captures" / "Highlights" / "_check" / "report.csv")
+    (home / "local_config.json").write_text(json.dumps(dict(store=str(home / "_scan"), timing=dict(before=1))), encoding="utf-8")
+    again, rows2 = start(monkeypatch, home, "--named")
+    (old,), (new,) = rows.values(), rows2.values()
+    assert again == clips and "以前的设置" in new["说明"] and abs(float(new["秒"]) - float(old["秒"])) <= 1
+
+
+def test_the_list_is_written_after_every_clip(home, monkeypatch):
+    lengths = []
+    write = cli.Report.write
+
+    def count(self, *a, **kw):
+        lengths.append(sum(r[1] == "剪好" for r in self.rows.values()))
+        return write(self, *a, **kw)
+    monkeypatch.setattr(cli.Report, "write", count)
+    start(monkeypatch, home, "--all")
+    assert {0, 1, 2, 3} <= set(lengths)
 
 
 def test_asks_what_to_cut(home, monkeypatch):
@@ -115,6 +151,53 @@ def test_a_second_window_waits_for_the_first(home, monkeypatch, capsys):
     assert len(clips) == 1
 
 
+def recordings(folder, *names):
+    os.makedirs(folder / "Valorant")
+    for n in names:
+        (folder / n).write_bytes(b"x")
+    return str(folder)
+
+
+def names(paths):
+    return [os.path.basename(p) for p in paths]
+
+
+def test_recordings_in_several_folders(tmp_path, capsys):
+    raw, other = "Valorant/Valorant 2026.01.02 - 10.00.00.01.mp4", "Valorant/Valorant 2025.09.13 - 10.00.00.02.mp4"
+    a = recordings(tmp_path / "a", raw, "Valorant/2026.01.01 jett 3k.mp4", "Valorant/notes.txt", "2026.01.01 trip.mp4",
+                   "Desktop 2026.01.02 - 10.00.00.01.mp4", "Valorant 2026.01.03 - 10.00.00.01.mp4")
+    b = recordings(tmp_path / "b", raw, other)
+    conf = dict(files.DEFAULTS, captures=a, more_captures=[b, str(tmp_path / "gone")])
+    base, named, unnamed, skipped = cli.find(a, conf)
+    assert base == a and names(named) == ["2026.01.01 jett 3k.mp4"] and skipped == []
+    assert names(unnamed) == ["Valorant 2026.01.03 - 10.00.00.01.mp4"] + names([raw, other])     # 两边都有的只算一个
+    assert os.path.dirname(unnamed[1]) == os.path.join(a, "Valorant")
+    assert "找不到 %s" % (tmp_path / "gone") in capsys.readouterr().out
+    # 单独剪别的文件夹里的一个，成品也和别的放在一起；没写进设置的文件夹还是放在它自己那里
+    assert cli.find(os.path.join(b, other), conf)[0] == a
+    assert cli.find(os.path.join(b, other), files.DEFAULTS)[0] == b
+
+
+def test_leaves_out_what_the_settings_say(tmp_path):
+    a = recordings(tmp_path / "a", "Valorant/Valorant 2026.01.02 - 10.00.00.01.mp4", "Valorant/2026.01.01 jett 3k.mp4",
+                   "Valorant/Valorant 2026.01.03 - 10.00.00.01.mp4", "Valorant/2026.01.01 Teammate 4k.mp4")
+    _, named, unnamed, skipped = cli.find(a, dict(files.DEFAULTS, skip_words=["teammate", "2026.01.03 - 10.00.00"]))
+    assert names(named) == ["2026.01.01 jett 3k.mp4"] and names(unnamed) == ["Valorant 2026.01.02 - 10.00.00.01.mp4"]
+    assert names(skipped) == ["2026.01.01 Teammate 4k.mp4", "Valorant 2026.01.03 - 10.00.00.01.mp4"]
+
+
+def test_a_folder_on_the_command_line_is_the_only_one(home, monkeypatch):
+    other = recordings(home / "other", "Valorant/Valorant 2026.02.01 - 10.00.00.01.mp4")
+    (home / "local_config.json").write_text(json.dumps(dict(
+        captures=str(home / "captures"), more_captures=other, store=str(home / "_scan"))), encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(cli, "everything", lambda path, conf, *a: seen.append((path, conf["more_captures"])))
+    for args in ([], [str(home / "captures")]):
+        monkeypatch.setattr(sys, "argv", ["x"] + args)
+        cli.main()
+    assert seen == [(str(home / "captures"), [other]), (str(home / "captures"), [])]
+
+
 def test_scan_only(home, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["x", str(home / "captures"), "--scan"])
     cli.main()
@@ -135,7 +218,8 @@ def test_an_error_does_not_stop_the_others():
 
 
 def test_goes_on_after_a_process_dies():
-    jobs = [("a", "1"), ("b", "__import__('os')._exit(1)")] + [("c%d" % i, str(i)) for i in range(9)]
+    slow = "__import__('time').sleep(.2) or %d"              # 它崩的时候，别的正做到一半
+    jobs = [("a", "1"), ("b", "__import__('os')._exit(1)")] + [("c%d" % i, slow % i) for i in range(9)]
     got = list(cli.together(eval, jobs, workers=2))
     assert len(got) == len(jobs)
     got = dict(got)

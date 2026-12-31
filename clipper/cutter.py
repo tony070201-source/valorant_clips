@@ -13,10 +13,19 @@ TIMING = {
     "before": 6.0,         # 每次击杀前
     "after": 5.5,          # 每次击杀后
     "last": 6.0,           # 最后一杀后面（ACE / CLUTCH 字样）
-    "join": 10.0,          # 两段之间空着超过这个秒数才剪掉中间，不然一直连着
+    "join": 10.0,          # 两次击杀隔不到这么多秒，中间一直连着；隔得更久就把中间剪掉
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 2.0,    # 击杀后
 }
+
+SKIP = 1.0      # 要剪掉的不到这么多秒就不剪了，省不下时间，画面还会跳一下
+MORE = 2.0      # 拼接时每段多读几秒。ffmpeg 读 mp4 时，画面和声音前后最多差 1 秒
+APART = 20.0    # 拼接时先把两段隔开几秒，多读的才不会和下一段混在一起
+
+
+def broken_between(end, start, damaged):
+    """从 end 到 start 之间是不是有一段画面是坏的"""
+    return any(end <= x + .1 and y - .1 <= start for x, y in damaged)
 
 
 def around(kills, t, short, changes, damaged):
@@ -31,15 +40,14 @@ def around(kills, t, short, changes, damaged):
         if last - 3 < c <= last + 15:
             stop = max(stop, c + 3.5)
     segs = []
-    for k in kills:
+    for i, k in enumerate(kills):
         a, b = k - before, stop if k == last else k + after
         for x, y in damaged:
             if y <= k:
                 a = max(a, y)
             elif x >= k:
                 b = min(b, x)
-        apart = any(segs and segs[-1][1] <= x + .1 and y - .1 <= a for x, y in damaged)
-        if segs and a - segs[-1][1] < t["join"] and not apart:
+        if segs and k - kills[i - 1] <= t["join"] and not broken_between(segs[-1][1], a, damaged):
             segs[-1][1] = max(b, segs[-1][1])
         else:
             segs.append([a, b])
@@ -64,20 +72,39 @@ def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING):
         a = float(keys[keys <= a + 1e-6][-1])               # 起点必须落在关键帧上
         b = min(b, end)
         nxt = keys[keys >= b]
-        if len(nxt) and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净
+        into = any(max(b, x) < min(nxt[0], y) for x, y in damaged) if len(nxt) else True
+        if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面
             b = float(nxt[0])
-        if out and a <= out[-1][1] + .3:
+        if out and a <= out[-1][1] + SKIP and not broken_between(out[-1][1], a, damaged):
             out[-1][1] = max(b, out[-1][1])
         elif b - a > .8:
             out.append([a, b])
     return out
 
 
-def cut(path, segs, dst, keys, dts, work):
+def only_inside(segs, ins, outs, starts):
+    """拼接时多读了一些，只留下每段里面的：给画面、声音各一串 ffmpeg 的 bitstream filter。
+    starts 是每段从第几秒开始排，段和段之间隔着 APART 秒，扔完再合上。"""
+    picture, sound, back = [], [], ["0"]
+    for (a, b), x, y, s in zip(segs, ins, outs, starts):
+        far, shown = APART / 2, s + a - x - .001              # shown: 这一段第一张画面排在第几秒
+        picture.append("between(dts*tb,%.6f,%.6f)" % (s + y - x - .0015, s + y - x + far))
+        sound.append("between((pts+d/2)*tb,%.6f,%.6f)" % (shown - far + MORE, shown))
+        sound.append("between((pts+d/2)*tb,%.6f,%.6f)" % (shown + b - a, shown + b - a + far - MORE))
+        if s:
+            back.append("gte(DTS*TB,%.6f)" % (s - far))
+    move = "setts=pts='PTS-round(%g/TB)*(%s)':dts='DTS-round(%g/TB)*(%s)'" % ((APART, "+".join(back)) * 2)
+    return ["noise=amount=0:drop='%s',%s" % ("+".join(x), move) for x in (picture, sound)]
+
+
+def cut(path, segs, dst, keys, dts, work, approve=lambda clip: None):
     """原画质拼接：不解码、不重新编码。
 
     切点用解码时间算，并把每段的显示时间首尾对齐，接口处不重叠、不卡顿。
-    先写到 work 文件夹（不在网盘同步范围内），写完再改名过去。"""
+    录像里同一刻的画面和声音不存在一起，前后能差到 1 秒。读到切点就停的话，存在后面的那一路会少掉
+    最后一截：接口处画面停一下，或者结尾没了声音。所以每段多读一点，再把切点以外的扔掉。
+    先写到 work 文件夹（不在网盘同步范围内），approve(文件) 看过没报错，才改成正式的名字放过去：
+    中途关掉、检查没通过，都不会留下一个看着像剪好了的。"""
     keys, dts = np.asarray(keys), np.asarray(dts)
 
     def dec(t):
@@ -92,17 +119,22 @@ def cut(path, segs, dst, keys, dts, work):
     q = os.path.abspath(path).replace("\\", "/").replace("'", "'\\''")
     lead = [a - x for (a, _), x in zip(segs, ins)]
     lead.append(lead[-1])
+    starts = [0.0]
     try:
         with open(lst, "w", encoding="utf-8") as f:
             f.write("ffconcat version 1.0\n")
             for i, (a, b) in enumerate(segs):
+                long = b - a + lead[i] - lead[i + 1] + APART
                 f.write("file 'file:%s'\ninpoint %.6f\noutpoint %.6f\nduration %.6f\n" % (
-                    q, ins[i] + .001, outs[i] - .001, b - a + lead[i] - lead[i + 1]))
-        rc, _, err = run(["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
-                          "-map", "0:v:0", "-map", "0:a?", "-c", "copy",
+                    q, ins[i] + .001, outs[i] + MORE, long))
+                starts.append(starts[-1] + long)
+        picture, sound = only_inside(segs, ins, outs, starts)
+        rc, _, err = run(["-y", "-v", "error", "-copyts", "-f", "concat", "-safe", "0", "-i", lst,
+                          "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-bsf:v", picture, "-bsf:a", sound,
                           "-avoid_negative_ts", "make_zero", "-f", "mp4", tmp], timeout=3600)
         if rc or not os.path.exists(tmp) or os.path.getsize(tmp) < 10000:
             raise RuntimeError("剪切失败: " + err.strip()[-300:])
+        approve(tmp)
         files.move(tmp, dst)
     finally:
         for f in (lst, tmp):

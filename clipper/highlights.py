@@ -4,7 +4,7 @@ import os
 import re
 from collections import namedtuple
 
-from . import cutter, files, pick, reader, scan
+from . import cutter, pick, reader, scan
 from .rounds import count, hint
 
 # 一个录像的处理结果，对应 report.csv 里的一行
@@ -18,17 +18,36 @@ Job = namedtuple("Job", "out check store work conf")
 Look = namedtuple("Look", "did kinds seconds gb why", defaults=("", 0.0, 0.0, ""))
 
 
-def check(clip, info, seconds):
-    """成品从头到尾再读一遍：长度、尺寸对不对，有没有花屏"""
-    got = reader.probe(clip)
+def lost(clip, path, segs):
+    """成品里断开超过 0.1 秒、原片那里却有东西的地方：[(画面还是声音, 成品第几秒, 断开几秒)]。
+    原片自己就卡了一下的不算。"""
+    out, total = [], sum(b - a for a, b in segs)
+    for which, name in (("v:0", "画面"), ("a:0", "声音")):
+        t = sorted(p for _, _, p, _ in reader.packets(clip, [], which=which))
+        gaps = [(x, y) for x, y in zip([0.0] + t, t + [total]) if y - x > .1]
+        off, there = 0.0, []                                 # there: 原片里有的，换算成在成品里的时间
+        for a, b in segs if gaps else ():
+            there += [off + p - a for _, _, p, _ in reader.packets(
+                path, ["-ss", "%.3f" % max(a - 1, 0), "-t", "%.3f" % (b - a + 2)], which=which) if a <= p < b]
+            off += b - a
+        out += [(name, x, y - x) for x, y in gaps if any(x + .03 < p < y - .03 for p in there)]
+    return out
+
+
+def check(clip, path, info, segs):
+    """成品从头到尾再读一遍：长度、尺寸对不对，有没有花屏，接口和结尾有没有少一截"""
+    got, seconds = reader.probe(clip), sum(b - a for a, b in segs)
     if abs(got["dur"] - seconds) > 2.5 or (got["w"], got["h"]) != (info["w"], info["h"]):
         raise RuntimeError("成品检查没通过（应为 %.0f 秒，实际 %.0f 秒）" % (seconds, got["dur"]))
     bad = []
     res = reader.read(clip, got, reader.CHECK, lambda t, img: bad.append(reader.broken(img)), seconds=120)
-    lost = res.start + sum(b - a for a, b in res.holes)
-    if not bad or sum(bad) > .1 * len(bad) or lost > max(2.0, .1 * seconds):
+    unread = res.start + sum(b - a for a, b in res.holes)
+    if not bad or sum(bad) > .1 * len(bad) or unread > max(2.0, .1 * seconds):
         raise RuntimeError("成品检查没通过（%d 张图里有 %d 张花屏，%.1f 秒读不出来）" % (
-            len(bad), sum(bad), lost))
+            len(bad), sum(bad), unread))
+    gone = lost(clip, path, segs)
+    if gone:
+        raise RuntimeError("成品检查没通过（%s在第 %.1f 秒少了 %.2f 秒）" % gone[0])
 
 
 def plan(r, named, conf):
@@ -81,6 +100,31 @@ def look(path, named, job, keep=False):
                 "" if segs else why_not(r, found))
 
 
+def describe(clip, named, r, found, segs):
+    """一个成品在清单里怎么写"""
+    n, name, seconds = max(count(s.kills) for s in found), r["name"], sum(b - a for a, b in segs)
+    want = hint(name) if named else None
+    notes = [] if named else ["%s %d 处" % (kind, sum(s.kind == kind for s in found))
+                              for kind in dict.fromkeys(s.kind for s in found)]
+    notes += ["分成 %d 段拼接" % len(segs)] if len(segs) > 1 else []
+    if want and n != want:
+        notes.append("名字写 %d 杀，认出 %d 杀" % (want, n))
+    notes.append("原片 " + " + ".join("%d:%02d-%d:%02d" % (
+        a // 60, a % 60, b // 60, b % 60) for a, b in segs))
+    return Result("剪好", n, seconds, os.path.getsize(clip) / 1e9, "；".join(notes) + unread(r))
+
+
+def recall(path, named, job):
+    """已经剪好、清单里却没有的（上次剪到一半关掉了，或者清单被别的软件占着）：不重剪，只补上那一行"""
+    clip = os.path.join(job.out, finished(scan.stem(path), job.out))
+    r, _ = scan.load(path, job.store, job.work)
+    found, segs, _, _ = plan(r, named, job.conf)
+    seconds = reader.probe(clip)["dur"]
+    if segs and abs(sum(b - a for a, b in segs) - seconds) < 1:
+        return describe(clip, named, r, found, segs)
+    return Result("剪好", 0, seconds, os.path.getsize(clip) / 1e9, "按以前的设置剪的")
+
+
 def do_one(path, named, job):
     """剪一个录像。返回 Result"""
     name = scan.stem(path)
@@ -90,22 +134,7 @@ def do_one(path, named, job):
     found, segs, keys, dts = plan(r, named, job.conf)
     if not segs:
         return Result("没剪", note=why_not(r, found))
-    n = max(count(s.kills) for s in found)
     dst = os.path.join(job.out, "%s - %s.mp4" % (name, "highlight" if named else pick.label(found)))
-    cutter.cut(path, segs, dst, keys, dts, job.work)
-    seconds = sum(b - a for a, b in segs)
-    try:
-        check(dst, r["info"], seconds)
-    except RuntimeError:
-        files.remove(dst)
-        raise
+    cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: check(clip, path, r["info"], segs))
     cutter.contact_sheet(dst, segs, [k.time for s in found for k in s.kills], os.path.join(job.check, name + ".jpg"))
-    want = hint(name) if named else None
-    notes = [] if named else ["%s %d 处" % (kind, sum(s.kind == kind for s in found))
-                              for kind in dict.fromkeys(s.kind for s in found)]
-    notes += ["分成 %d 段拼接" % len(segs)] if len(segs) > 1 else []
-    if want and n != want:
-        notes.append("名字写 %d 杀，认出 %d 杀" % (want, n))
-    notes.append("原片 " + " + ".join("%d:%02d-%d:%02d" % (
-        a // 60, a % 60, b // 60, b % 60) for a, b in segs))
-    return Result("剪好", n, seconds, os.path.getsize(dst) / 1e9, "；".join(notes) + unread(r))
+    return describe(dst, named, r, found, segs)
