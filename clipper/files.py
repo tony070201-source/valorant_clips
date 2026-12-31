@@ -23,7 +23,7 @@ DEFAULTS = {
     "small_flick_degrees": 10,      # 甩得没那么远，但是一两发就打死的，多少度以上算
     "one_tap": True,                # 一枪爆头要不要剪
     "snipe_points": 50,             # 狙击枪单独的击杀，难度分至少多少才剪，见 pick.difficulty
-    "leftovers": False,             # 后面的回合里有可剪的，前面回合的 3 杀和单独的几下还要不要
+    "leftovers": False,             # 后面的回合里有可剪的，前面回合里单独的几下（甩枪、一枪爆头这些）还要不要
 }
 
 

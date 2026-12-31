@@ -47,7 +47,7 @@ def covers(a, b):
 
 def spare(clips):
     """返回 {多余的那个的名字: 留下的那个的名字}。改过名的都留；没改名的，留最新的那一个，上次没剪成的往后排。
-    打完三杀存了一次，下一回合又存了一次，新的成品里没有那个三杀，旧的就不算多余。"""
+    甩死一个存了一次，下一回合又存了一次，新的成品里没有那一枪的，旧的就不算多余。"""
     kept, out = [], {}
     for c in sorted(clips, key=lambda c: (c.done, not c.failed, c.named, c.saved, c.result["name"]), reverse=True):
         better = next((k for k in kept if covers(k, c)), None) if not (c.done or c.named) else None
