@@ -35,9 +35,9 @@ def test_says_nothing_when_there_is_no_time_to_read():
 STEP = .25
 
 
-def aftermath(ends, counts=(), jumps=(), hidden=(), still=(), points=7, seconds=80):
+def aftermath(ends, counts=(), jumps=(), hidden=(), still=(), points=7, theirs=3, seconds=80):
     """编一段：counts 是 [(从几秒起, 计时器从几往下数, 数几秒)]；jumps 是 {第几秒画面一下子变了: 变了多少}；
-    hidden 是比分和计时器都看不见的几段，still 是画面不动的几段，别的时候都在动"""
+    hidden 是比分和计时器都看不见的几段，still 是画面不动的几段，别的时候都在动；points 比 theirs 是比分"""
     ts = np.arange(0, seconds, STEP)
     left, change, calm, seen = np.full(len(ts), -1), np.full(len(ts), 12.0), np.zeros(len(ts), bool), np.ones(len(ts), bool)
     for t, v, n in counts:
@@ -49,7 +49,7 @@ def aftermath(ends, counts=(), jumps=(), hidden=(), still=(), points=7, seconds=
         calm[(ts >= a) & (ts < b)] = True
     for t, much in dict(jumps).items():
         change[np.flatnonzero(ts < t)[-1]] = much
-    return clock.aftermath(ts, list(ends), left, change, calm, seen, np.where(seen, points, -1))
+    return clock.aftermath(ts, list(ends), left, change, calm, np.where(seen, points, -1), np.where(seen, theirs, -1))
 
 
 def play(*args, **more):
@@ -72,18 +72,71 @@ def test_the_clock_must_be_counting():
     """像 0:29 的，停在那里不动、后面没接着往下数，或者是从 0:35 一路数下来的，都不是新的回合"""
     for counts in [(23.0, 29, 1)], [(23.0, 29, 2), (25.0, 12, 5)], [(23.5, 35, 20)]:
         assert play([20.0], counts, {23.0: 90}) == [(20.0, 26.5)]
+    assert play([20.0], [(28.0, 28, .5)], {26.75: 40}) == [(20.0, 26.5)]                    # 只看清了一眼的，也不是这一回合还在数
     once = np.r_[np.full(40, -1), 29 - np.arange(100) // 4, np.full(100, -1)]
     swap = np.r_[np.full(40, -1), 44 - np.arange(20) // 4, np.full(40, -1), 29 - np.arange(100) // 4, np.full(40, -1)]          # 从 0:44 数到 0:29，中间没看清
     for left in once, swap:
-        assert len(clock.begins(np.arange(0, 60, STEP), left, np.full(240, 5.0))) == 1            # 一个回合只有一次
+        assert len(clock.begins(np.arange(0, 60, STEP), left, np.full(240, 5.0), np.zeros(240, bool))) == 1            # 一个回合只有一次
+
+
+def test_he_comes_back_after_the_next_round_began():
+    """切出去了，下一回合开始了两秒才切回来：切回来那一下变得更多，可是照计时器算，26.75 秒就开始了"""
+    assert play([20.0], [(28.8, 27, 25)], {26.75: 40, 28.75: 90}) == [(20.0, 26.5)]
+    assert play([20.0], [(27.3, 28, 25)], {26.75: 40}) == [(20.0, 26.5)]
 
 
 def test_only_the_picture_can_be_seen():
-    """计时器看不清，或者打完整场没有下一回合的：画面整个换掉那一下。太早的是自己转头，太晚的不等。什么都看不出来的当成 6.5 秒"""
+    """计时器看不清，或者打完整场没有下一回合的：画面整个换掉那一下。太早的是自己转头，太晚的不等。什么都看不出来的当成 6.5 秒，
+    录像马上就完了也一样"""
     assert play([20.0], jumps={28.25: 40}) == [(20.0, 28.0)]
     assert play([20.0], jumps={22.0: 99, 27.0: 30, 28.25: 40}) == [(20.0, 26.75)]
     assert play([20.0], jumps={25.5: 99}) == play([20.0], jumps={30.5: 99}) == play([20.0], jumps={27.0: 20}) == [(20.0, 26.5)]
-    assert play([78.0]) == [(78.0, 84.5)]                    # 录像先完了：剪的时候自然停在录像结尾
+    assert play([20.0], seconds=30) == play([20.0], seconds=29.5) == play([20.0], points=13) == [(20.0, 26.5)]
+
+
+def test_the_recording_ends_before_the_next_round():
+    """录像完的时候还在这一回合里：计时器还在数，或者打完了整场、正在放 VICTORY。剪的时候自然停在录像结尾"""
+    assert play([20.0], [(20.0, 7, 9)], seconds=28) == play([20.0], [(20.0, 7, 7.75)], seconds=28) == [(20.0, 29.6)]
+    assert play([20.0], seconds=29.5, points=13) == play([20.0], seconds=28, points=13) == [(20.0, 29.6)]
+    for seconds in 28, 28.5, 29.5, 30:                       # 0:00 早就没了，画面也回到了出生点，只是换得不明显、看不清新的计时器
+        assert play([20.0], [(20.0, 6, 7)], {26.75: 24}, seconds=seconds) == [(20.0, 26.5)]
+    (_, until), = play([20.0], [(20.0, 7, 8)], seconds=29)    # 最后一次看见 0:00 是 27.75 秒
+    assert abs(until - 27.4) < .1
+
+
+def test_the_clock_of_this_round_is_still_counting():
+    """画面闪了一下，可是计时器还在数这一回合剩下的几秒：还没换。回到出生点以后，0:00 会多停一张小图"""
+    own = [(20.6, 6, 7)]                                     # 最后一次看见 0:00 是 27.5 秒
+    assert play([20.0], own, {26.25: 99, 27.75: 40}) == [(20.0, 27.5)]
+    assert play([20.0], own, {27.25: 40}) == [(20.0, 27.0)] and play([20.0], own, {27.0: 40}) == play([20.0], own)
+    assert abs(play([20.0], own)[0][1] - 27.2) < .1          # 没看出来画面是什么时候换的
+
+
+def test_a_number_seen_only_once_is_not_the_clock():
+    """回到出生点以后有一张看错了，像是 0:05：这一回合还是早就完了。接着两张都是的，才是真的还没完"""
+    for counts, until in ((), 26.5), ([(29.0, 5, .25)], 26.5), ([(29.0, 5, .5)], 28.9):
+        assert abs(play([20.0], [(20.6, 6, 6), *counts], {26.75: 40})[0][1] - until) < .01
+
+
+def test_a_recording_that_ends_soon_after_the_next_round_began():
+    """来不及从 0:29 往下数了：有两张都是 0:29 就算"""
+    def until(seconds, much=24, **kw):
+        return play([70.0], kw.pop("counts", [(77.3, 29, 3)]), {77.25: much}, seconds=seconds, **kw)[0][1]
+    assert until(77.9) == until(79.1) == until(77.6, 40) == 77.0
+    assert until(77.6) == until(77.9, counts=[(74.1, 32, 9)]) == 76.5        # 只有一张；从 0:32 一路数下来的
+
+
+@pytest.mark.parametrize("points, theirs, want", [(7, 5, 16.4), (12, 12, 16.4), (7, 4, 31.4), (13, 0, 31.4)])
+@pytest.mark.parametrize("seen", [32.0, 33.0, 34.75, 36.0])
+def test_the_break_in_the_middle_is_longer(points, theirs, want, seen):
+    """打了 12 回合换边，从 0:44 数起。看见比分的时候只剩 0:29 到 0:25 了，也要照 0:44 往回算，不是刚开始"""
+    (end, until), = play([seen], [(17.0, 44, 44)], hidden=[(10.0, seen)], points=points, theirs=theirs)
+    assert abs(until - want) < .65 and end == until - clock.WALK
+
+
+def test_the_picture_at_the_beginning_of_the_long_break():
+    """第一眼看见的是 0:29，可是已经打了 12 回合：往回找 15 秒以前，画面整个换掉的那一下"""
+    assert play([32.0], [(17.0, 44, 44)], {17.0: 90}, hidden=[(10.0, 32.0)], theirs=5) == [(10.75, 16.75)]
 
 
 @pytest.mark.parametrize("first", [29, 44])
@@ -99,6 +152,7 @@ def test_a_score_that_is_noticed_a_little_late(seen, first):
     (40.0, (26.8, 44, 40), {26.75: 90}, (20.5, 26.5)),
     (45.0, (26.8, 44, 40), {26.75: 90}, (20.5, 26.5)),       # 只剩 26 秒了，看不出来是从 0:44 数下来的，也知道
     (10.0, (0.0, 20, 15), {}, (-15.5, -9.5)),                # 录像一开始就在下一回合里：从计时器往回算
+    (10.0, (0.0, 40, 38), {}, (-10.5, -4.5)),                # 还剩 30 秒以上的，一定是从 0:44 数下来的
 ])
 def test_a_score_that_is_noticed_in_the_next_round(seen, count, jumps, want):
     (end, until), = play([seen], [count], jumps)
@@ -141,14 +195,14 @@ def test_which_pictures_are_still():
 
 
 def test_a_recording_with_the_next_round(tmp_path, place):
-    """10.5 秒赢了，17.25 秒回到出生点，那时还有人在说话。成品留到下一回合开始以前，等他说完，不带进游戏的台词"""
+    """10.5 秒赢了，17.25 秒回到出生点。那时还有人在说话，中间只停了一下：成品等他说完"""
     p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 26, [8.0, 10.0], scores=[(0, 6, 2), (10.5, 7, 2)],
-                       clock=[(11.0, 6, 6), (17.25, 29, 5)], moved=[17.25], said=[(15.0, 17.0), (17.5, 18.5)])
+                       clock=[(11.0, 6, 6), (17.25, 29, 5)], moved=[17.25], said=[(15.0, 17.3), (17.7, 18.7)])
     r, _ = scan.load(p, place.store, place.work)
     assert abs(r["changes"][0] - 10.5) < .3 and 16.7 < r["until"][0] < 17.3 and r["won"] == r["changes"]
-    assert [round(y) for _, y in r["talk"]] == [17, 19]      # 中间只停了半秒，也不连成一句
+    (_, over), = r["talk"]
     (one,), _, _, _ = highlights.plan(r, True, place.conf)
-    assert one.segs[-1][1] == r["until"][0]
+    assert one.segs[-1][1] == over and abs(over - 18.9) < .15
 
 
 def test_a_recording_where_the_score_was_hidden(tmp_path, place):

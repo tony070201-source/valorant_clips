@@ -179,13 +179,24 @@ def test_a_victim_in_ultimate_stays_in_the_clip_but_is_not_counted():
 
 def test_choosing_a_round():
     a, b, c = [Kill(1), Kill(2), Kill(3)], [Kill(20), Kill(21), Kill(22), Kill(23)], [Kill(60)]
-    assert rounds.choose([a, b, c], 3) is b                   # 够 3 杀的里面取靠后的
-    assert rounds.choose([a, b, c], None) is c                # 名字没写几杀：最后有击杀的
-    assert rounds.choose([a, c], 5) is a                      # 都不够数：取最多的
-    assert rounds.choose([], 3) == rounds.choose([], None) == []
+    which = lambda some, *wants: ["abc"[[a, b, c].index(g)] for g in rounds.choose(some, wants)]
+    assert which([a, b, c], 3) == ["b"]                       # 够 3 杀的里面取靠后的
+    assert which([a, b, c]) == ["c"]                          # 名字没写几杀：最后有击杀的
+    assert which([a, c], 5) == ["a"]                          # 都不够数：取最多的
+    assert which([], 3) == which([]) == []
 
 
-@pytest.mark.parametrize("name, n", [("Valorant 2026.01.01 jett 4k", 4), ("neon ACE", 5), ("clove 1v5", 5),
-                                     ("jett 1v4 5k", 5), ("2k then 4k", 4), ("op flick", None)])
-def test_kill_count_in_the_name(name, n):
-    assert rounds.hint(name) == n
+def test_a_name_that_speaks_of_several_rounds():
+    """4k+2k：两个回合都要，按录像里的顺序。后面那个数要真有够数的回合，凑不够的不拿别的来充数"""
+    a, b, c, d = [Kill(1), Kill(2)], [Kill(20), Kill(21), Kill(22), Kill(23)], [Kill(60), Kill(61)], [Kill(90)]
+    which = lambda some, *wants: ["abcd"[[a, b, c, d].index(g)] for g in rounds.choose(some, wants)]
+    assert which([a, b, c, d], 4, 2) == ["b", "c"] and which([a, b], 4, 2) == ["a", "b"]
+    assert which([a, b, c, d], 2, 2) == ["b", "c"] and which([a, b, c, d], 4, 2, 2) == ["a", "b", "c"]
+    assert which([b, d], 4, 2) == ["b"] and which([a], 4, 2) == ["a"]
+
+
+@pytest.mark.parametrize("name, wants", [("Valorant 2026.01.01 jett 4k", [4]), ("neon ACE", [5]), ("clove 1v5", [5]),
+                                         ("jett 1v4 5k", [5]), ("2k then 4k", [4, 2]), ("3k+3k", [3, 3]), ("op flick", []),
+                                         ("ace+2k", [5, 2]), ("jett 5k ace", [5]), ("neon 1v5 ace", [5])])
+def test_kill_count_in_the_name(name, wants):
+    assert rounds.hints(name) == wants

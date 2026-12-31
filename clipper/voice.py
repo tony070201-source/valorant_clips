@@ -16,15 +16,13 @@ STACKS = (3400, 1.6), (1500, 2.4)           # 到多少 Hz 为止的线，要对
 MOVES = 40                                  # 前后各这么多次里一直不动的线不算
 MORE = 60 * STEP                            # 一分钟一分钟听的时候，前后各多听一点（1.5 秒），接起来的地方才听得准
 PAUSE, WORD = .5, 6                         # 停得比这久（秒）才算说完一句；一句里有声音的不到这么多次，不是在说话
-BREATH, OPENS, LINE = .15, (-.25, 1), 2.5   # 新回合从开始以前 0.25 秒到 1 秒，停过这么久再开口、2.5 秒以前就说完的，是游戏的台词
 TAIL = .2                                   # 最后一个字后面留一点
 CELL, DEEP = 4, 250                         # 每几格合起来算一次有多响（0.1 秒）；比这低的嗡嗡声不算
 FAINT = .01                                 # 录像里最响的都没这么响，就是没声音。真的录像最响的时候都在它的一百倍以上
 
 
-def listen(path, starts=()):
-    """从头到尾听一遍，starts 是每个新回合从第几秒开始。
-    返回 (每 0.1 秒有多响, 有人在说话的几段 [[从, 到]])，没有声音的录像两样都是空的。
+def listen(path):
+    """从头到尾听一遍。返回 (每 0.1 秒有多响, 有人在说话的几段 [[从, 到]])，没有声音的录像两样都是空的。
     有多响，是比录像自己响的时候高几分贝，静下来的时候是负二三十"""
     sound = np.frombuffer(run(["-v", "error", "-copyts", "-vn", "-i", path, "-map", "0:a:0?", "-ac", "1", "-af",
                                "aresample=%d:async=1:first_pts=0" % RATE, "-f", "s16le", "-"], binary=True)[1], "<i2")
@@ -41,7 +39,7 @@ def listen(path, starts=()):
         power.append(heard[:, np.fft.rfftfreq(2 * STEP, 1 / RATE) >= DEEP].sum(1).reshape(-1, CELL).mean(1))
     power = np.concatenate(power) + 1e-6
     loud = 10 * np.log10(power / max(np.percentile(power, 95), FAINT)) if len(power) else power
-    return [int(round(x)) for x in loud], stretches(np.concatenate(voice), starts)
+    return [int(round(x)) for x in loud], stretches(np.concatenate(voice))
 
 
 def around(x, n):
@@ -75,25 +73,13 @@ def voiced(sound):
     return on & (level > max(np.percentile(level, 95) - 25, -32))
 
 
-def stretches(on, starts=()):
-    """连着说话的几段 [[从, 到]]，单位秒。中间停得很短的是同一句。
-    每个新回合一开始，游戏自己几乎都有一句台词，不和前面队友说的连成一句。那时一直说下去的还是队友，照样连着"""
-    breath, pause = BREATH * RATE / STEP, PAUSE * RATE / STEP
-    words, out, later = [], [], np.inf
+def stretches(on):
+    """连着说话的几段 [[从, 到]]，单位秒。中间停得很短的是同一句，换了个人接着说的也一样：
+    队友换口气，和游戏自己的台词紧跟着他，分不清楚，当成说完了会把他切断"""
+    out = []
     for i in np.flatnonzero(on):
-        if words and i - words[-1][1] <= breath:
-            words[-1][1:] = i, words[-1][2] + 1
+        if out and i - out[-1][1] <= PAUSE * RATE / STEP:
+            out[-1][1:] = i, out[-1][2] + 1
         else:
-            words.append([i, i, 1])
-    for a, b, n in reversed(words):                                     # 从后往前接，才知道后面这句什么时候说完
-        if out and out[-1][0] - b <= pause and not any(
-                OPENS[0] <= out[-1][0] * STEP / RATE - s <= OPENS[1] and out[-1][1] * STEP / RATE - s <= LINE for s in starts):
-            out[-1][0], out[-1][2] = a, out[-1][2] + n
-        else:
-            out.append([a, b, n])
-    said = []
-    for a, b, n in out:
-        if n >= WORD:
-            said.append([round(float(a * STEP / RATE), 2), round(float(min((b + 1) * STEP / RATE + TAIL, later)), 2)])
-        later = a * STEP / RATE
-    return said[::-1]
+            out.append([i, i, 1])
+    return [[round(float(a * STEP / RATE), 2), round(float((b + 1) * STEP / RATE + TAIL), 2)] for a, b, n in out if n >= WORD]

@@ -24,13 +24,15 @@ TIMING = {
     "won": 4.0,            # 杀完几秒以内就赢了的，自己死了也留到赢
     "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
     "short_after": 3.0,    # 击杀后
-    "talk": 10.0,          # 成品要停的时候有人说到一半：最多再等几秒，让他说完
+    "talk": 5.0,           # 成品要停的时候有人说到一半，或者还很响（比如还在开枪）：最多再等几秒，让他说完、等声音小下来
 }
 
 # 找平静的时候：低到多少分贝算静下来了（见 voice.listen）；多看一秒走路，要能再静几分贝才值得；
 # 技能放到一半、话说到一半，和再响几分贝一样不好；弹换到一半也不好，可是没那么要紧
 QUIET, WORTH, HALFWAY, RELOADING = -22, 3, 30, 10
 LOUD = -15      # 接口和结尾有这么响，声音才要渐弱
+SUDDEN, SOFT = -6, -12      # 整个成品停的时候比前一个还响，渐弱也还是像突然断掉的：往后放到比后一个还轻
+FLASH = 1.0     # 为了等声音小下来放进下一回合的，至少放这么久：只闪一下别的画面，看着像剪坏了
 
 MORE = 2.0      # 拼接时每段多读几秒。ffmpeg 读 mp4 时，画面和声音前后最多差 1 秒
 APART = 20.0    # 拼接时先把两段隔开几秒，多读的才不会和下一段混在一起
@@ -71,7 +73,7 @@ def ending(last, t, rounds, deaths, won):
     自己死了的，再往后是队友的视角，死后 t["died"] 秒就停；死得太晚的，不等到他死。
     死了，可是刚杀完几秒就赢了的，留到看得清赢了，最晚等到下一回合开始以前。"""
     over, until = decided(last, rounds)
-    dead = died(last, over, deaths, won)
+    dead = died(last, decided(last, rounds, np.inf)[0], deaths, won)                        # 过了很久才赢的，赢了以后才死也不算死
     stop = max([last + t["last"]] + [over + 3.5] * (over < np.inf))
     if dead is None:
         return stop if over == np.inf else max(until, last + 1), np.inf
@@ -83,14 +85,11 @@ def ending(last, t, rounds, deaths, won):
 
 def said(b, t, talk, rounds, late):
     """本来停在 b，那时有人正说到一半：等他说完，最多再等 t["talk"] 秒，也不晚过 late（见 ending）。
-    b 是下一回合开始以前的，不值得为了一点点闪进下一回合：最后半秒才开口的是游戏自己的台词，停在它以前；
-    最后一个字已经说完了，只剩一点尾音的，就停在 b。talk 是有人在说话的几段 [(从, 到)]"""
-    x, y = next(((x, y) for x, y in talk if x < b < y), (b, b))
-    if x < b and any(abs(b - until) < .01 for until in rounds.values()):
-        if b - x < .5:
-            return x
-        if y - b < .3:
-            return b
+    b 是下一回合开始以前的，最后一个字已经说完、只剩一点尾音的，不值得为了它闪进下一回合，就停在 b。
+    talk 是有人在说话的几段 [(从, 到)]"""
+    y = next((y for x, y in talk if x < b < y), b)
+    if y - b < .3 and any(abs(b - until) < .01 for until in rounds.values()):
+        return b
     return max(b, min(y, b + t["talk"], late))
 
 
@@ -112,6 +111,11 @@ def heard(loud, k, ending):
     return max(loud[max(i - 3, 0):i] if ending else loud[i:i + 3], default=QUIET)
 
 
+def ends_at(loud, k):
+    """整个成品停在第 k 秒，最后 0.3 秒有多响。停下来以后才响起来的，成品里听不到，不算"""
+    return heard(loud, round(float(k), 1), True)
+
+
 def noisy(segs, loud):
     """留下的几段里，哪些接口还是很响，最后是整个成品的结尾。返回的是在成品的第几秒"""
     out, at = [], 0.0
@@ -120,6 +124,27 @@ def noisy(segs, loud):
         if max([heard(loud, b, True)] + [heard(loud, c, False) for c, _ in segs[i:i + 1]]) > LOUD:
             out.append(at)
     return out
+
+
+def settle(b, stop, t, most, loud, talk, rounds):
+    """整个成品停在第 b 秒，可是那时还很响（比如还在开枪），或者等了 t["talk"] 秒，那个人还没说完。返回改成停在第几秒，最晚 most。
+
+    都从本来要停的第 stop 秒往后找，不要太晚，也不要在下一回合里只闪一下。说个不停的，在后一半时间里挑一个安静一点的地方。
+    很响的，找一个静下来了、也没有人话说到一半的时候，找不到就还是 b；响的是有人说话、正好说完了的，不用找。"""
+    def halfway(k):
+        return any(x < k < y for x, y in talk)
+
+    def finished(k):
+        """有人说到第 k 秒说完了，后面也静下来了"""
+        return heard(loud, np.ceil(k * 10) / 10, False) <= SUDDEN
+    on = b >= stop + t["talk"] - .01 and halfway(b)
+    if not on and (ends_at(loud, b) <= SUDDEN or any(abs(y - b) < .31 and finished(max(y, b)) for _, y in talk)):
+        return b
+    first = stop + t["talk"] / 2 if on else stop
+    places = [first] + [k / 10 for k in range(int(np.ceil(first * 10)), int(most * 10) + 1)]
+    places = [k for k in places if k <= most and (on or ends_at(loud, k) <= SOFT and not halfway(k)) and
+              not any(until < k < until + FLASH for until in rounds.values())]
+    return min(places, key=lambda k: max(ends_at(loud, k) - QUIET, 0) + WORTH * (k - stop), default=b)
 
 
 def calm(stop, go, t, keys, loud, middle, kills, deaths):
@@ -194,18 +219,22 @@ def segments(scenes, keys, end, rounds={}, damaged=(), timing=TIMING, deaths=(),
     if segs:                                                # 整个成品的结尾，不管是怎么定的，都等人说完。坏画面不能碰
         stop, late = segs[-1][1], ending(max(k for ks, *_ in scenes for k in ks), timing, rounds, deaths, won)[1]
         segs[-1][1] = min([said(stop, timing, talk, rounds, late)] + [x for x, _ in damaged if x >= stop])
-        outside += [(stop + timing["talk"], np.inf)] + [(x, y) for x, y in talk if x >= segs[-1][1]]       # 停下来以后才开口的，不要带进来半个字
+        outside += [(min(stop + timing["talk"], late + .5), np.inf)]                                       # 自己死了的，为了对齐关键帧也最多多放半秒
+        outside += [(x, y) for x, y in talk if x >= segs[-1][1]]                                           # 停下来以后才开口的，不要带进来半个字
     keys, out = np.asarray(keys), []
-    for want, b in segs:
+    for i, (want, b) in enumerate(segs, 1):
         want = max(want, keys[0])
         a = float(keys[keys <= want + 1e-6][-1])            # 起点必须落在关键帧上
         if broken_between(a, want, damaged):                # 往前找的时候跨过了坏画面：改成往后找
             a = float(next(iter(keys[keys > want]), end))
         b = min(b, end)
         nxt = keys[keys >= b]
-        into = any(max(b, x) < min(nxt[0], y) for x, y in outside) if len(nxt) else True
-        if not into and nxt[0] - b <= 2.2:                  # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面、下一回合和下一句话，也不能多等
-            b = float(nxt[0])
+        if len(nxt) and nxt[0] - b <= 2.2 and not any(max(b, x) < min(nxt[0], y) for x, y in outside) and (
+                i < len(segs) or ends_at(loud, nxt[0]) <= SUDDEN):
+            b = float(nxt[0])                               # 终点也尽量落在关键帧上，接口更干净，但不能碰到坏画面、下一回合和下一句话，也不能多等到正响的时候
+        if i == len(segs):
+            most = min([stop + timing["talk"], late, end] + [x for x, _ in damaged if x >= stop])
+            b = settle(b, stop, timing, most, loud, talk, rounds)
         if out and a <= out[-1][1] + timing["min_skip"] and not broken_between(out[-1][1], a, damaged):
             out[-1][1] = max(b, out[-1][1])
         elif b - a > .8:

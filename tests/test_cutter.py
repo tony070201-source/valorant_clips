@@ -59,6 +59,21 @@ def test_every_round_gets_a_file_of_its_own(two_rounds, place):
     assert "以前的设置" in highlights.recall(two_rounds, False, place.job._replace(conf=conf)).note
 
 
+def test_a_name_with_two_counts_gives_two_files(two_rounds, place):
+    """自己起的名字里写了两个数的，一个回合一个文件，和没改过名的一样起名；只写了一个数的还是只有一个"""
+    name = "Valorant 2026.01.01 jett 3k+1k"
+    path = os.path.join(os.path.dirname(two_rounds), name + ".mp4")
+    shutil.copyfile(two_rounds, path)
+    r = highlights.do_one(path, True, place.job)
+    assert (r.state, r.kills, r.files) == ("剪好", 3, 2) and "名字写" not in r.note and "剪成 2 个" in r.note
+    names = [name + " (1 of 2) - 3k.mp4", name + " (2 of 2) - 1k.mp4"]
+    assert highlights.finished(name, place.out) == names and highlights.do_one(path, True, place.job).state == "已有"
+    assert abs(reader.probe(os.path.join(place.out, names[1]))["dur"] - 6) < .6
+    clips = highlights.plan(scan.load(path, place.store, place.work)[0], True, place.conf)[0]
+    say = lambda name, clips: highlights.describe([], True, dict(scan.load(path, place.store, place.work)[0], name=name), clips).note
+    assert "名字写 3、2 杀，认出 3、1 杀" in say("jett 3k+2k", clips) and "名字写 4 杀，认出 3 杀" in say("jett 4k", clips[:1])
+
+
 def test_goes_on_with_the_rounds_that_are_missing(two_rounds, place, monkeypatch):
     """剪到一半关掉了，或者有一个没剪成：好了的不重剪，只剪缺的那个"""
     real, tried = highlights.check, []
@@ -350,30 +365,36 @@ def test_the_end_does_not_reach_into_a_damaged_stretch():
         assert cutter.segments([([20.0, 24.5], False)], keys, 80.0, {}, [(21.25, good)])[1] == [good + 4e-6, 30.5]
 
 
+def test_the_end_is_after_the_last_key_frame():
+    """录像最后不到两秒里没有关键帧了：照样停在该停的地方"""
+    assert cutter.segments([([20.0], False)], KEYS[KEYS < 25.1], 80.0, {}) == [[14.0, 26.0]]
+    assert cutter.segments([([20.0], False)], KEYS[KEYS < 25.1], 25.75, {}) == [[14.0, 25.75]]
+
+
 def test_a_single_kill_is_cut_very_short():
     assert cutter.segments([([20.0], True)], KEYS, 80.0, over(21.0)) == [[17.0, 23.0]]
 
 
 @pytest.mark.parametrize("talk, died, stop", [
     ([(21.0, 24.5)], [], 24.5), ([(21.0, 25.0)], [], 25.0), ([(18.0, 23.5), (24.0, 24.5)], [], 23.5),
-    ([(21.0, 33.0)], [], 33.0), ([(21.0, 40.0)], [], 33.0),   # 说个不停的，最多等 10 秒
+    ([(21.0, 28.0)], [], 28.0), ([(21.0, 28.25)], [], 25.5),  # 5 秒还说不完的，等一半，见 test_somebody_who_talks_on_and_on
     ([(21.0, 22.75)], [], 23.0), ([(23.5, 24.5)], [], 23.0), ([], [], 23.0),        # 停下来的时候没人在说话
     ([(21.0, 25.0)], [20.25], 23.75), ([(21.0, 25.0)], [20.1], 23.75), ([(21.0, 25.0)], [19.75], 23.25), ([(21.0, 25.0)], [19.0], 25.0), ([(21.0, 25.0)], [22.0], 25.0),     # 死了的，最多到死后 3.5 秒
 ])
 def test_nobody_is_cut_off_in_the_middle_of_a_sentence(talk, died, stop):
-    """只有一杀的停下来的时候，队友正说到一半：最多再等 10 秒，让他说完"""
+    """只有一杀的停下来的时候，队友正说到一半：最多再等 5 秒，让他说完"""
     assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=died, talk=talk) == [[17.0, stop]]
 
 
-def test_ten_seconds_are_the_most():
-    """说个不停的，也不会为了对齐关键帧再多等"""
-    for end, stop in ((32.25, 33.0), (32.9, 33.0), (33.0, 33.0), (40.0, 33.0)):
+def test_five_seconds_are_the_most():
+    """说到第 5 秒才说完的，也不会为了对齐关键帧再多等"""
+    for end, stop in ((27.25, 28.0), (27.9, 28.0), (28.0, 28.0)):
         assert cutter.segments([([20.0], True)], np.arange(0, 80, 1.0), 80.0, talk=[(21.0, end)]) == [[17.0, stop]]
-        assert cutter.segments([([20.0], True)], np.arange(0, 80, 2.0), 80.0, talk=[(21.0, end)]) == [[16.0, min(end, 33.0)]]
+        assert cutter.segments([([20.0], True)], np.arange(1, 80, 2.0), 80.0, talk=[(21.0, end)]) == [[17.0, end]]
 
 
 @pytest.mark.parametrize("talk, died, won, stop", [
-    ([(25.0, 27.5)], [], [], 27.5), ([(25.0, 36.0)], [], [], 36.0), ([(25.0, 50.0)], [], [], 36.0),
+    ([(25.0, 27.5)], [], [], 27.5), ([(25.0, 31.0)], [], [], 31.0), ([(25.0, 50.0)], [], [], 28.5),
     ([(21.0, 25.0)], [], [], 26.0), ([(26.5, 27.0)], [], [], 26.0),               # 停下来的时候没人在说话
     ([(25.0, 28.0)], [23.0], [], 26.5), ([(25.0, 28.0)], [21.0], [], 24.5),       # 自己死了的，还是死后 3.5 秒就停
     ([(25.0, 28.0)], [17.0], [], 28.0),                                           # 最后一杀以前死过的（又被救起来了），不算
@@ -381,20 +402,100 @@ def test_ten_seconds_are_the_most():
     ([(26.0, 33.0)], [21.0], [23.0], 29.75),                                      # 可是不为了等他跟进下一回合
 ])
 def test_the_end_of_every_clip_waits_for_the_sentence(talk, died, won, stop):
-    """不止一杀的也一样：停下来的时候有人说到一半，最多再等 10 秒"""
+    """不止一杀的也一样：停下来的时候有人说到一半，最多再等 5 秒。说个不停的，也等他一半"""
     assert cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(*won), won=won, deaths=died, talk=talk) == [[10.0, stop]]
 
 
 @pytest.mark.parametrize("talk, stop", [
     ([], 29.75), ([(26.0, 28.5)], 29.75), ([(30.0, 32.0)], 29.75),
-    ([(28.0, 31.5)], 31.5), ([(29.25, 31.0)], 31.0), ([(28.0, 34.1)], 34.1), ([(28.0, 39.75)], 39.75), ([(28.0, 45.0)], 39.75),     # 还在惊呼：最多再等 10 秒
+    ([(28.0, 31.5)], 31.5), ([(28.0, 34.1)], 34.1), ([(28.0, 34.75)], 34.75),      # 还在惊呼：最多再等 5 秒
     ([(28.0, 30.0)], 29.75), ([(28.0, 30.05)], 30.05),        # 最后一个字已经说完了，不为了一点尾音闪进下一回合
-    ([(29.5, 31.0)], 29.5), ([(29.3, 31.0)], 29.3),           # 最后半秒才开口的，是游戏自己的台词：停在它以前
+    ([(29.6, 30.0)], 29.75),
+    ([(29.7, 30.3)], 30.3), ([(29.5, 32.4)], 32.4),           # 快换回合了才开口的，也是队友：等他说完
 ])
 def test_stays_until_the_next_round_begins(talk, stop):
     """23 秒时分出输赢，自己还活着：留到下一回合开始以前的最后一张画面，不会为了对齐关键帧多带进来一张"""
     assert cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(23.0), talk=talk) == [[10.0, stop]]
     assert cutter.segments([([16.0, 20.0], False)], np.arange(0, 80, 1.0), 80.0, over(23.0), talk=talk) == [[10.0, stop]]
+
+
+def quiet_except(*noisy, level=0, rest=-40):
+    """每 0.1 秒有多响：noisy 是很响的几段 [(从, 到)]，那时是 level 分贝，别的时候很安静"""
+    loud = [rest] * 800
+    for a, b in noisy:
+        loud[round(a * 10):round(b * 10)] = [level] * round((b - a) * 10)
+    return loud
+
+
+@pytest.mark.parametrize("noisy, stop", [
+    ([], 29.75), ([(27.0, 29.5)], 29.75), ([(29.8, 33.0)], 29.75),                # 停的时候已经静下来了，或者还没开始响
+    ([(28.0, 32.0)], 32.3), ([(28.0, 31.0), (31.4, 33.0)], 31.3),                 # 还在开枪：放到静下来
+    ([(28.0, 29.8)], 30.8), ([(28.0, 30.5)], 30.8), ([(28.0, 30.6)], 30.9),       # 放进下一回合了，就至少放 1 秒，不会只闪一下
+    ([(28.0, 34.4)], 34.7), ([(28.0, 34.5)], 29.75), ([(28.0, 80.0)], 29.75),     # 5 秒里静不下来的，还是停在下一回合以前
+])
+def test_does_not_stop_in_the_middle_of_gunfire(noisy, stop):
+    """本来 29.75 秒停。声音不能突然断掉，也不为了对齐关键帧再多放"""
+    assert cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(23.0), loud=quiet_except(*noisy)) == [[10.0, stop]]
+
+
+def test_how_loud_is_too_loud_to_stop():
+    def stop(loud, talk=(), scenes=[([16.0, 20.0], False)], **more):
+        return cutter.segments(scenes, KEYS, more.pop("end", 80.0), more.pop("rounds", over(23.0)), loud=loud, talk=talk, **more)[-1][1]
+    for level, end in ((-6, 29.75), (-5, 32.3)):              # 没那么响的，渐弱就够了
+        assert stop(quiet_except((28.0, 32.0), level=level)) == end
+    for rest, end in ((-11, 29.75), (-12, 32.3)):             # 轻不了多少的，不值得往后放
+        assert stop(quiet_except((28.0, 32.0), rest=rest)) == end
+    shots = quiet_except((28.0, 31.0))
+    for x, level, end in ((33.0, -17, 31.3), (33.0, -15, 33.3), (34.0, -14, 31.3), (34.0, -12, 34.3)):          # 多等一秒，要能再轻 3 分贝才值得
+        assert stop([level if 310 <= i < x * 10 else v for i, v in enumerate(shots)]) == end
+    assert stop(shots, talk=[(31.1, 33.0)]) == 33.0           # 静下来了，可是有人话说到一半
+    assert stop(shots, talk=[(28.0, 30.9)]) == 31.3           # 他说完了，枪声还没停
+    assert stop(shots, damaged=[(31.2, 40.0)]) == stop(shots, end=31.2) == 29.75            # 后面的画面坏了、录像完了，来不及静下来
+    assert stop(shots, damaged=[(31.4, 40.0)]) == stop(shots, end=31.4) == 31.3
+    assert stop(quiet_except((28.0, 29.3)), end=29.25) == 29.25              # 还没到该停的时候，录像就完了
+    single = quiet_except((22.0, 24.0))                       # 只有一杀的也一样；自己死了的，还是死后 3.5 秒就停
+    assert stop(single, scenes=[([20.0], True)], rounds={}) == 24.3
+    assert stop(single, scenes=[([20.0], True)], rounds={}, deaths=[20.5]) == 23.0
+    assert stop(quiet_except((20.0, 26.0)), rounds={}, deaths=[21.0]) == 24.5
+
+
+def test_a_sentence_that_has_just_ended():
+    """停的时候响的是有人说话，正好说完了：后面没声音，不算突然断掉，不用再放。说完了枪还在响的，放到静下来"""
+    def stop(talk, *noisy):
+        return cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(23.0), talk=[talk], loud=quiet_except(*noisy))[-1][1]
+    assert stop((27.0, 29.9), (28.0, 29.9)) == stop((27.0, 29.85), (28.0, 29.9)) == 29.75 and stop((27.0, 30.4), (28.0, 30.2)) == 30.4
+    assert stop((27.0, 29.9), (28.0, 32.0)) == stop((27.0, 30.4), (28.0, 32.0)) == 32.3
+    assert stop((27.0, 29.5), (28.0, 29.7)) == 29.75 and stop((27.0, 29.4), (28.0, 29.7)) == 30.8          # 早就说完了的，响的是别的
+
+
+def test_what_begins_later_is_not_waited_for():
+    """停下来以后才开口的，就算很响，成品里也听不到。说完以后还有别的在响的，放到静下来"""
+    def stop(until, *talk, more=()):
+        return cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(23.0) if until == 29.75 else {23.0: until}, talk=talk,
+                               loud=quiet_except(*[(round(a, 1), round(b - .2, 1)) for a, b in talk], *more))[-1][1]
+    assert stop(29.72, (29.74, 31.7)) == 29.72 and stop(29.75, (27.0, 29.5), (29.9, 31.4)) == 29.75
+    assert stop(29.75, (27.0, 30.4), (30.75, 32.0)) == 30.4
+    assert stop(29.75, (27.0, 29.5), (30.1, 31.4), more=[(29.3, 30.1)]) == 31.5             # 说完以后还有别的在响
+
+
+def test_the_end_does_not_move_into_gunfire():
+    """结尾往后靠到关键帧，正好停在枪声里的，不靠：本来要停的时候并不响"""
+    far, shots = np.arange(0, 80, 2.0), quiet_except((27.0, 31.0), rest=-8)
+    assert cutter.segments([([20.5], False)], far, 80.0, loud=shots) == [[14.0, 26.5]]
+    assert cutter.segments([([20.5], False)], far, 80.0, loud=quiet_except((29.0, 31.0), rest=-8)) == [[14.0, 28.0]]
+    assert cutter.segments([([16.0, 20.0], False)], np.arange(.37, 80, .5), 80.0, deaths=[21.0], loud=quiet_except((24.6, 40.0), rest=-8))[-1][1] == 24.5
+
+
+def test_somebody_who_talks_on_and_on():
+    """等了 5 秒还没说完的：后一半里哪里安静就停在哪里。一点都不等，就听不到他们在惊呼了"""
+    def stop(*calm, single=False, end=80.0, level=-13):
+        loud = [level if any(a <= i / 10 < b for a, b in calm) else 0 for i in range(800)]
+        return cutter.segments([([20.0], single)], KEYS, end, {} if single else over(23.0), talk=[(21.0, 60.0)], loud=loud)[-1][1]
+    assert stop((32.0, 32.3)) == 32.3 and stop((32.0, 32.3), (33.0, 33.5)) == 32.3
+    assert stop() == stop((34.5, 35.0)) == stop((29.4, 32.0)) == 32.25        # 哪里都一样响，就等一半；太晚的、太早的都不行
+    assert stop((34.0, 34.3), level=-6) == 32.25 and stop((34.0, 34.3), level=-7) == 34.3        # 越往后，要越安静才值得
+    assert stop((26.0, 26.3), single=True) == 26.3 and stop((25.0, 25.3), single=True) == stop(single=True) == 25.5
+    assert stop((25.0, 25.3), single=True, end=27.0) == 27.0                 # 录像先完了的，放到录像结尾
 
 
 @pytest.mark.parametrize("ends, until, stop", [
@@ -494,6 +595,21 @@ def test_the_seconds_can_be_changed():
 ])
 def test_stops_soon_after_his_own_death(died, ends, stop):
     assert cutter.segments([([20.0], False)], KEYS, 80.0, over(ends), deaths=[died]) == [[14.0, stop]]
+
+
+@pytest.mark.parametrize("first, stop", [(.9, 24.9), (1.1, 24.5), (0, 24.5)])
+def test_a_distant_key_frame_does_not_show_more_of_his_team(first, stop):
+    """关键帧隔得远的录像：不会为了对齐关键帧，放到死后 4 秒以外。队友那时说到一半也一样"""
+    for talk in (), [(23.0, 27.0)]:
+        got = cutter.segments([([20.0], False)], np.arange(first, 80, 2.0), 80.0, deaths=[21.0], talk=talk)
+        assert got[-1][1] == pytest.approx(stop)
+
+
+def test_a_slow_win_is_a_win_before_he_dies():
+    """残局最后一杀 18 秒以后才赢，赢了以后才被炸死：不算死在这一回合里，照样等人说完"""
+    clutch = [([16.0, 20.0], False, [(20.0, 44.75)])]
+    for died, stop in (39.0, 47.5), (37.0, 44.75):
+        assert cutter.segments(clutch, KEYS, 80.0, over(38.0), won=[38.0], deaths=[died], talk=[(43.0, 47.5)])[-1][1] == stop
 
 
 @pytest.mark.parametrize("died, ends, stop", [

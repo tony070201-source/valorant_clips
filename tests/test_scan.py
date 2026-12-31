@@ -46,7 +46,7 @@ def test_the_walk_between_two_fights_is_left_out(tmp_path, place):
     r, _ = scan.load(p, place.store, place.work)
     (clip,), _, _, _ = highlights.plan(r, True, place.conf)
     (a, b), (c, d) = clip.segs
-    assert a == 0 and 6.8 < b < 7.6 and 22.4 < c < 23.1 and 33 <= d < 33.4
+    assert a == 0 and 6.8 < b < 7.6 and 22.4 < c < 23.1 and 32.8 < d < 33.1
 
 
 def test_pictures_read_afterwards_are_put_in_order(tmp_path, place):

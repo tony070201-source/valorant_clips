@@ -5,7 +5,7 @@ import re
 from collections import namedtuple
 
 from . import ability, cutter, fade, pick, reader, scan, twins
-from .rounds import count, hint
+from .rounds import count, hints
 
 # 一个录像的处理结果，对应 report.csv 里的一行。files 是剪出了几个
 Result = namedtuple("Result", "state kills seconds gb note files", defaults=(0, 0.0, 0.0, "", 0))
@@ -144,8 +144,8 @@ def repeated(recordings, store, conf, failed=()):
 
 def describe(done, named, r, clips):
     """一个录像在清单里怎么写。done 是剪好的几个文件，clips 是它们里面有什么"""
-    n, want = max(count(s.kills) for c in clips for s in c.found), hint(r["name"]) if named else None
-    notes = ["名字写 %d 杀，认出 %d 杀" % (want, n)] if want and n != want else []
+    n, want = sorted((count(s.kills) for c in clips for s in c.found), reverse=True), hints(r["name"]) if named else []
+    notes = ["名字写 %s 杀，认出 %s 杀" % tuple("、".join(map(str, x)) for x in (want, n))] if want and n != want else []
     notes += ["一个回合一个，剪成 %d 个" % len(clips)] if len(clips) > 1 else []
     for c in clips:
         notes += [] if named else ["%s %d 处" % (kind, sum(s.kind == kind for s in c.found))
@@ -153,7 +153,7 @@ def describe(done, named, r, clips):
         notes += ["分成 %d 段拼接" % len(c.segs)] if len(c.segs) > 1 else []
         notes.append("原片 " + " + ".join("%d:%02d-%d:%02d" % (
             a // 60, a % 60, b // 60, b % 60) for a, b in c.segs))
-    return Result("剪好", n, sum(b - a for c in clips for a, b in c.segs), sum(map(os.path.getsize, done)) / 1e9,
+    return Result("剪好", n[0], sum(b - a for c in clips for a, b in c.segs), sum(map(os.path.getsize, done)) / 1e9,
                   "；".join(notes) + unread(r), len(clips))
 
 
@@ -179,7 +179,7 @@ def do_one(path, named, job):
     done, wrong, note, hard, down = [], [], "", [], dict(cutter.TIMING, **job.conf["timing"])["fade"]
     for i, (found, segs) in enumerate(clips, 1):
         one = title(name, i, len(clips))
-        dst = os.path.join(job.out, "%s - %s.mp4" % (one, "highlight" if named else pick.label(found)))
+        dst = os.path.join(job.out, "%s - %s.mp4" % (one, "highlight" if named and len(clips) == 1 else pick.label(found)))
         done.append(dst)
         if os.path.exists(dst):                                # 上次剪完这一个就关掉了
             continue
@@ -193,4 +193,4 @@ def do_one(path, named, job):
     if wrong:
         raise wrong[0]
     made = describe(done, named, r, clips)
-    return made._replace(note=made.note + note + ("；接口的声音没能渐弱" if any(hard) else ""))
+    return made._replace(note=made.note + note + ("；声音没能渐弱" if any(hard) else ""))

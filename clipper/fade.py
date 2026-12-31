@@ -78,18 +78,19 @@ def quieter(sound, when, at, down):
     step = BLOCK / rate
     join = int(np.searchsorted(np.add(when, step / 2), at))              # 接口后面的第一包，见 cutter.only_inside
     a, b = join - int(np.ceil(down / step)) - 1, join + int(np.ceil(BACK * down / step)) + 2
-    if b > len(sound):                                       # 结尾。最后一包常常差不多是空的，不用换
-        b = len(sound) - (len(sound[-1]) - 7 < SHORT)
+    ending = b > len(sound)
+    if ending:                                               # 最后几包常常差不多是空的，不用换
+        b = max((i + 1 for i, x in enumerate(sound) if len(x) - 7 >= SHORT), default=0)
     first, last = a - 2 * EDGE, min(b + EDGE, len(sound))
     if len(when) != len(sound) or first < 0 or not 0 < channels < 7:      # 写着 7 的是八个声道，写着 0 的不知道几个
         return None
-    if min(len(x) - 7 for x in sound[a:b]) < SHORT:
+    if min((len(x) - 7 for x in sound[a:b]), default=0) < SHORT:
         return None
     heard = decode(sound[first:last], channels)
     if len(heard) != (last - first) * BLOCK:
         return None
     t = (np.arange(len(heard)) / BLOCK + first - join) * step             # 每个采样离接口几秒
-    want = np.maximum(np.interp(t, [-down, 0, step, step + BACK * down], [1, 0, 0, 1]), FAINT)[:, None] * heard
+    want = np.maximum(np.interp(t, [-down, 0, step, step + BACK * down], [1, 0, 0, not ending]), FAINT)[:, None] * heard
     want = want[EDGE * BLOCK:]
     more = np.zeros((EDGE * BLOCK, channels), want.dtype)                 # 结尾后面没有了，垫一点没声音的，编码器才放得出最后几包
     for kbps in KBPS:
