@@ -87,14 +87,17 @@ def ending(last, t, rounds, deaths, won):
 def said(b, t, talk, rounds, late):
     """本来停在 b，那时有人正说到一半：等他说完，最多再等 t["talk"] 秒，也不晚过 late（见 ending）。
     换回合的时候最后一个字已经说完、只剩一点尾音的，就停在那里；说进了下一回合的，至少放 FLASH 秒，不要只闪一下，
-    多等一点也没关系，到那时又有人在说话的，也等他说完。talk 是有人在说话的几段 [(从, 到)]，每一段最后都多留了 0.2 秒"""
+    多等一点也没关系，到那时又有人在说话的，也等他说完。那个人要是说个不停，前一个人又说了大半，就停在前一个人说完的时候：
+    往回挑地方（见 settle）会把已经说完的那句切断，不如只闪一下。talk 是有人在说话的几段 [(从, 到)]，每一段最后都多留了 0.2 秒"""
     def finished(k):
         return next((y for x, y in talk if x < k < y), k)
     over, most = finished(b), b + t["talk"]
     stop = min(over, most)
     for until in rounds.values():
         if b <= until < stop:
-            stop = until if over - until < .3 else max(min(finished(until + FLASH), most), until + FLASH)
+            shown = until + FLASH
+            endless = finished(shown) > max(shown, most) and b + t["talk"] / 2 < over < shown
+            stop = until if over - until < .3 else over if endless else max(min(finished(shown), most), shown)
             break
     return max(b, min(stop, late))
 

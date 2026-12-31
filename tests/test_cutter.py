@@ -515,7 +515,9 @@ def test_the_second_of_the_next_round_may_take_longer():
         return cutter.segments([([20.0], True)], KEYS, 80.0, {20.85: until}, timing=dict(cutter.TIMING, **timing), talk=talk)[-1][1]
     assert stop((22.0, 28.0)) == 28.6 and stop((22.0, 27.8)) == 27.6 and stop((22.0, 26.9)) == 27.0
     assert stop((22.0, 28.6), until=27.8) == 28.8             # 5 秒到了还没说完，可是再一会就说完了
-    assert stop((22.0, 40.0)) == stop((22.0, 28.0), (28.3, 40.0)) == 25.5             # 那时还有人在说个不停的，照旧只等一半
+    assert stop((22.0, 40.0)) == 25.5                         # 说个不停的，照旧只等一半
+    assert stop((22.0, 28.0), (28.3, 40.0)) == 28.0           # 他说完了，别人又说个不停：停在他说完的时候，不能回头把他那句切断
+    assert stop((22.0, 28.0), (28.3, 28.9)) == 28.0 and stop((22.0, 27.0), (27.4, 27.9), until=26.5) == 27.9          # 5 秒以内说得完的照旧等
     assert stop((22.0, 28.0), talk=0) == 23.0
 
 
