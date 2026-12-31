@@ -1,16 +1,55 @@
 # -*- coding: utf-8 -*-
-"""认右上角的击杀提示：带黄边、左边是自己头像的那一行，就是自己的击杀。"""
+"""认右上角的击杀提示：整行有一圈黄边、左边是自己头像的，就是自己的击杀。
+
+一条提示在屏幕上停大约 4.75 秒。上面的消失以后它会往上挪，新的总是出现在最下面，偶尔还会被
+统计图、闪光挡住。是不是同一条，看它左边和红绿交界的位置、死的是谁（名字和头像），一条只算一次。
+从本回合第三杀起，游戏会在头像左边标 III、IV、V……，正好用来核对有没有数错、是不是同一回合。
+"""
+from collections import namedtuple
+
 import numpy as np
 
-W, H = 360, 280                              # 识别用的小图尺寸
+from .shapes import SHAPES, unit
+
 ROW0, ROW_PITCH, ROW_H, ROWS = 4, 39, 34, 7
-SAME = .62                                   # 两张图里是同一条击杀提示的最低相似度
 
-#          红色  右端偏青  头像黄边  上下黄线  红色左边的青绿
-STRICT = (.16, .10, .07, .28, .35)
-LOOSE = (.06, .18, .025, .16, .22)           # 扫描时用：宁可多收几条，之后再细看
+# 单张图：宽一点，看着像就先收下（黄线多长、红绿交界两边有多红多绿）
+MAYBE = dict(line=.15, red=.25, teal=.30)
+# 整条提示取中位数再看。在 1931 条真提示上量过：
+OUTLINE = .27        # 上下黄线占多长：自己的都在 .28 以上
+EDGE = .2            # 黄框左边那一竖，上下两半都要黄：自己的在 .31 以上，我助攻的（小黄框）在 .08 以下
+REACH = .08          # 最右边要有红色：真的在 .14 以上；回看以前的片段时，录像里的录像是 0
+
+LIFE = 5.4           # 看不见一会儿又出现的，离第一次看到不超过这么久才可能是同一条
+PAUSE = 5.0          # 最多多久没看见
+
+# 一张图里的一行；left 是黄框的左边，border 是红绿交界，mark 是黄框左边标数字的地方
+Row = namedtuple("Row", "slot line edge reach red teal border left name face mark ult")
 
 
+class Kill(object):
+    """自己的一次击杀"""
+    __slots__ = ("t", "before", "last", "number", "ult", "early")
+
+    def __init__(self, t, before=None, last=None, number=0, ult=False, early=False):
+        self.t = t               # 第一次看到这条提示的时间
+        self.before = t if before is None else before       # 再上一张图的时间，那时还没有它
+        self.last = t if last is None else last             # 最后一次看到
+        self.number = number     # 游戏标的“本回合第几杀”，从 3 开始；没标是 0
+        self.ult = ult           # 对方正开着复活类的大招，游戏不把它算进第几杀
+        self.early = early       # 录像（或好画面）一开始它就在了，击杀本身没录到
+
+    @property
+    def time(self):
+        """击杀发生的时间"""
+        return (max(self.before, self.t - 1.0) + self.t) / 2
+
+    def __repr__(self):
+        return "Kill(%.2f%s%s)" % (self.time, " 第%d杀" % self.number if self.number else "",
+                                   " 大招中" if self.ult else "")
+
+
+# ---------------------------------------------------------------- 一张图
 def masks(img):
     a = img.astype(np.float32)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
@@ -21,78 +60,196 @@ def masks(img):
                    np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
     yellow = (hue > 47) & (hue < 73) & (s > .33) & (mx > 150)
     teal = (hue > 150) & (hue < 186) & (s > .27) & (mx > 85)
-    red = ((hue < 14) | (hue > 350)) & (s > .45) & (mx > 160)
+    red = ((hue < 14) | (hue > 335)) & (s > .40) & (mx > 150)      # 紫光照着会偏粉
     return yellow, teal, red
 
 
-def row_stats(p, need_line=.0):
-    """一行击杀提示（34 x 360）的几个特征。黄线明显不够长时返回 None，省得细算。"""
+def outline(p):
+    """每一列的上下两边是不是都比里面黄"""
     f = p.astype(np.float32)
-    yl = np.minimum(f[..., 0], f[..., 1]) - f[..., 2]      # “偏黄”程度
-    edge = (yl[0:2].mean(0) + yl[32:34].mean(0)) / 2       # 上下两条黄边
+    yl = np.minimum(f[..., 0], f[..., 1]) - f[..., 2]
+    rim = (yl[0:2].mean(0) + yl[32:34].mean(0)) / 2
     inner = (yl[4:7].mean(0) + yl[27:30].mean(0)) / 2
-    outline = edge - inner > 12
-    if outline.sum() < need_line * (W - 34 - (W - 26 - 80)):
-        return None
+    return rim - inner > 12
+
+
+def look(p, slot=0):
+    """量一行（34 x 720）"""
     y, t, r = masks(p[4:ROW_H - 4])
-    rc, tc, yc = r.mean(0), t.mean(0), y.mean(0)
-    red = rc[-60:].mean()
-    win = np.convolve(yc, np.ones(26), "valid") / 26       # 头像框约 28 像素宽
-    win[W - 26 - 80:] = 0
-    x = int(win.argmax())
-    line = outline[x + 30:W - 4].mean()
-    # 红色部分左边紧挨着的应该是队友的青绿色
-    cum = np.convolve(rc, np.ones(10), "valid") / 10
-    xs = np.where(cum[x + 30:] > .5)[0]
-    xr = x + 30 + int(xs[0]) if len(xs) else W - 40
-    teal = tc[max(xr - 26, 0):xr].mean()
-    return red, tc[-24:].mean() - rc[-24:].mean(), float(win[x]), x, float(line), float(teal)
+    yc, tc, rc, n = y.mean(0), t.mean(0), r.mean(0), 34
+    ct, cr = np.cumsum(np.r_[0, tc]), np.cumsum(np.r_[0, rc])
+    b = np.arange(234, 666)                                 # 左边一段最绿、右边一段最红的地方
+    border = int(b[(ct[b] - ct[b - n] + cr[b + n] - cr[b]).argmax()])
+    inside = slice(40, max(41, border - 120))
+    at = np.where(np.convolve(yc, np.ones(3) / 3, "same")[inside] > .55)[0]      # 黄框左边那一竖
+    both = np.minimum(y[:13].mean(0), y[13:].mean(0))       # 上下两半都黄的才算
+    edge = np.convolve(both, np.ones(3) / 3, "same")[inside].max()
+    left = 39 + int(at[0]) if len(at) else -1
+    line = outline(p)[(left if left >= 0 else border - 200) + 56:712].mean() if border > 260 else 0
+    low = p.min(-1)                                         # 白字在三个通道里都亮
+    name = np.clip((low[5:29, 560:656].astype(np.float32) - 120) / 80, 0, 1).ravel()
+    face = p[5:29, 660:716].astype(np.float32).mean(-1).ravel()
+    mark = low[14:34, left - 40:left + 4].copy() if left >= 64 else None
+    # 对方在复活类大招里被打死时，交界右边有个圆圈图标，顶到上下两边
+    near = slice(border - 14, border + 44)
+    ult = min((low[:3, near] > 150).mean(), (low[-3:, near] > 150).mean())
+    return Row(slot, float(line), float(edge), float((r[:, 655:719].mean(0) > .05).mean()),
+               float(rc[border:border + 60].mean()), float(tc[border - 60:border].mean()), border, left,
+               unit(name), unit(face), mark, float(ult))
 
 
-def find_rows(img, need=LOOSE):
-    """一帧里，哪几行像是自己的击杀。返回 [(行号, 特征, 位置, 够不够严格)]"""
+def find_rows(feed):
+    """一张图（右上角 720 x 280）里，哪几行像是自己的击杀"""
     out = []
     for k in range(ROWS):
-        a = ROW0 + ROW_PITCH * k
-        stats = row_stats(img[a:a + ROW_H], need[3])
-        if stats is None:
+        p = feed[ROW0 + ROW_PITCH * k:ROW0 + ROW_PITCH * k + ROW_H]
+        if outline(p[:, 1::2]).sum() < 20:                  # 先看有没有黄线，绝大多数到这里就排除了
             continue
-        red, tr, yel, x, line, teal = stats
-
-        def enough(n):
-            return bool(red >= n[0] and tr < n[1] and yel >= n[2] and line >= n[3] and teal >= n[4])
-        if enough(need):
-            p = img[a + 5:a + 29, -108:].astype(np.float32).mean(-1)
-            p = p.reshape(12, 2, 36, 3).mean((1, 3)).ravel()
-            out.append((k, (p - p.mean()) / (p.std() + 1e-3), x, enough(STRICT)))
+        r = look(p, k)
+        if all(getattr(r, name) >= v for name, v in MAYBE.items()):
+            out.append(r)
     return out
 
 
-def own_rows(img):
-    """一帧里，哪几行确定是自己的击杀"""
-    return find_rows(img, STRICT)
+# ---------------------------------------------------------------- 标的是第几杀
+NUMERALS = [(int(n), a) for n, a in SHAPES["numeral"]]
+_H, _W = NUMERALS[0][1].shape
+_UNITS = np.stack([unit(a.ravel()) for _, a in NUMERALS], 1)
+
+
+def _best_numeral(mark):
+    f = np.clip((mark.astype(np.float32) - 150) / 65, 0, 1)
+    f = np.pad(f, ((1, 1), (0, 3)), mode="edge")[2:21, 3:47]
+    win = np.lib.stride_tricks.sliding_window_view(f, (_H, _W))[:, 3:14]     # 数字右边离黄框约 7 像素
+    win = win.reshape(-1, _H * _W)
+    win = win - win.mean(1, keepdims=True)
+    s = (win @ _UNITS / (np.linalg.norm(win, axis=1, keepdims=True) + .6)).max(0)
+    return float(s.max()), NUMERALS[int(s.argmax())][0]
+
+
+def read_number(marks):
+    """marks: 同一条提示在几张图里“黄框左边”那一小块（20 x 44）。返回 3 到 10，没标返回 0。
+    有数字的最高分都在 .73 以上，没数字的都在 .62 以下。"""
+    if not marks:
+        return 0
+    votes, top = {}, 0.0
+    middle = np.median(np.stack(marks), 0)
+    tries = [middle, middle] + marks[::max(1, len(marks) // 6)]
+    for m in tries:
+        s, n = _best_numeral(m)
+        top = max(top, s)
+        if s > .6:
+            votes[n] = votes.get(n, 0) + 1
+    n = max(votes, key=votes.get, default=0)
+    return n if n and top >= .67 and votes[n] >= .4 * len(tries) else 0      # 有几张被挡住不要紧
+
+
+# ---------------------------------------------------------------- 一段时间
+class Notice(object):
+    """屏幕上的一条提示"""
+
+    def __init__(self, t, before, row):
+        self.first, self.before, self.rows = t, before, []
+        self.add(t, row)
+
+    def add(self, t, row):
+        self.last, self.row = t, row
+        self.rows.append(row)
+
+    def match(self, t, row):
+        """row 有多像这一条；不可能是同一条时返回 0"""
+        old, gap = self.row, t - self.last
+        if row.slot > old.slot or gap > PAUSE or gap > .7 and t - self.first > LIFE:
+            return 0.0
+        s = (float(old.name @ row.name) + float(old.face @ row.face)) / 2
+        if abs(old.border - row.border) <= 3:
+            s += .2
+        if old.left >= 0 and row.left >= 0:
+            d = abs(old.left - row.left)
+            s += .35 if d <= 2 else -.35 if d >= 4 else 0
+            if d <= 2 and len(self.rows) == 1 and old.red < .2:      # 刚出现时先是一整条青色
+                s += .2
+        return s if s >= (.62 if gap <= 1.1 else .75) else 0.0
+
+    def middle(self, name):
+        return float(np.median([getattr(r, name) for r in self.rows]))
+
+    def number(self):
+        marks = [(r.left, r.mark) for r in self.rows if r.mark is not None]
+        if not marks:
+            return 0
+        mid = int(np.median([x for x, _ in marks]))
+        return read_number([m for x, m in marks if abs(x - mid) <= 1] or [m for _, m in marks])
+
+
+def pair_up(live, t, now):
+    """给这张图里的每一行找到它是哪一条：上下顺序不会变，新的只会出现在最下面。
+    返回 {第几行: 第几条}"""
+    score = [[e.match(t, r) for e in live] for r in now]
+
+    def best(i, j, found):                    # 从最下面一行往上配；found 是下面已经配到过
+        if i < 0:
+            return 0.0, {}
+        total, how = best(i - 1, j, found)
+        total -= .6 * found                   # 夹在中间却是新的，说明之前没认出来，少见
+        for q in range(j, -1, -1):
+            if score[i][q] > 0:
+                a, b = best(i - 1, q - 1, True)
+                if a + score[i][q] > total:
+                    total, how = a + score[i][q], dict(b, **{str(i): q})
+        return total, how
+    return {int(i): q for i, q in best(len(now) - 1, len(live) - 1, False)[1].items()}
 
 
 def track(times, rows):
-    """按时间跟踪击杀提示，同一条只算一次。rows 是每个时间的 own_rows / find_rows 结果。
-    返回 [(上一张图的时间, 首次看到的时间, 特征)]"""
-    seen, kills, prev_t = [], [], None        # seen: [行号, 特征, 最后看到的时间]
+    """按时间顺序跟踪屏幕上的每一条提示，不管是谁的。返回 ([Notice], 最后一张图的时间)"""
+    notices, screen, before = [], [], None                   # screen: 还在屏幕上的，按从上到下
     for t, now in zip(times, rows):
-        t, used = float(t), set()
-        for k, p in [x[:2] for x in now]:
-            best, bi = 0, None
-            for i, (sk, sp, st) in enumerate(seen):
-                if i in used or sk < k or t - st > 8:
-                    continue
-                c = float((p * sp).mean())
-                if c > best:
-                    best, bi = c, i
-            if best > SAME:
-                seen[bi] = [k, p, t]
-            else:
-                kills.append((t if prev_t is None else prev_t, t, p))
-                seen.append([k, p, t])
-                bi = len(seen) - 1
-            used.add(bi)
-        prev_t = t
-    return kills
+        t = float(t)
+        screen = [e for e in screen if t - e.last <= PAUSE]
+        which = pair_up(screen, t, now)
+        found = [screen[which[i]] if i in which else None for i in range(len(now))]
+        above = None
+        for i, r in enumerate(now):
+            e = found[i]
+            if e:
+                e.add(t, r)
+            else:                                            # 新的：排在上面那一行的后面
+                e = Notice(t, before, r)
+                below = next((x for x in found[i + 1:] if x), None)
+                at = screen.index(above) + 1 if above else screen.index(below) if below else len(screen)
+                screen.insert(at, e)
+                notices.append(e)
+            above = e
+        before = t
+    return notices, before
+
+
+def follow(times, rows):
+    """rows 是每个时间的 find_rows 结果。返回自己的击杀 [Kill]，按时间排好。"""
+    notices, end = track(times, rows)
+    mine = []
+    for e in notices:
+        enough = len(e.rows) >= 2 or end - e.first < 1.0     # 只看到一次的，除非录像马上就结束了，不算
+        if enough and e.middle("line") >= OUTLINE and e.middle("edge") >= EDGE and e.middle("reach") >= REACH:
+            mine.append(e)
+    number = {id(e): e.number() for e in mine}
+
+    def ghost(e):
+        """同一条又被认了一次：往上滑动的那一瞬间，或者被统计图盖住了一部分"""
+        for o in mine:
+            if o is e or not o.first - 1 < e.first < o.last + 1:
+                continue
+            longer = o.last - o.first > e.last - e.first
+            if longer and e.last - e.first < 1.0 and end - e.last > .6 and \
+                    abs(o.middle("border") - e.middle("border")) <= 3:
+                return True
+            if o.first < e.first <= o.last and number[id(o)] == number[id(e)] >= 3:
+                return True                                  # 同时在屏幕上的两杀，数字不会一样
+        return False
+    out = []
+    for e in mine:
+        if ghost(e):
+            continue
+        out.append(Kill(e.first, e.before, e.last, number[id(e)], e.middle("ult") > .12, e.before is None))
+    return out

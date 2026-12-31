@@ -7,9 +7,11 @@ import subprocess
 
 import numpy as np
 
-from clipper import ffmpeg
+from clipper import ffmpeg, killfeed
 
 YELLOW, TEAL, RED = (232, 216, 96), (60, 180, 160), (255, 92, 84)
+SHOWN = 4.75         # 一条击杀提示在屏幕上停几秒
+MARK = 44            # 头像左边标“第几杀”的地方有多宽
 
 
 def _ff(args, data=None):
@@ -25,23 +27,59 @@ def _png(path, rgba):
         rgba.astype(np.uint8).tobytes())
 
 
-def feed_row(seed, mine=True):
-    """一行击杀提示，34 x 420 像素（1080p）：头像、青绿色的一半、红色的一半、对方头像"""
+def feed_row(seed, mine=True, number=0, assist=False, ult=False, smear=False):
+    """一行击杀提示，34 像素高（1080p）：第几杀、头像、青绿色的一半、红色的一半、对方头像。
+
+    seed 决定对方是谁；number 是标在头像左边的本回合第几杀，从 3 开始；assist 是队友杀的、我助攻；
+    ult 是对方正开着复活类大招，交界旁边有个顶天立地的圆圈；
+    smear 是上下两边被背景的颜色糊到，1080p 的录像里常见，看着像有黄线。"""
     rng = np.random.default_rng(seed)
-    a = np.zeros((34, 420, 4))
+    long = 420 + seed * 23 % 60                                     # 名字有长有短
+    a = np.zeros((34, long, 4))
     a[..., 3] = 255
     a[:, :250, :3] = TEAL
     a[:, 250:, :3] = RED
     face = rng.integers(0, 255, (6, 8, 1)) * np.ones(3)
-    a[2:32, 370:418, :3] = np.kron(face, np.ones((5, 6, 1)))        # 对方头像，每次都不一样
+    a[2:32, long - 50:long - 2, :3] = np.kron(face, np.ones((5, 6, 1)))      # 对方头像，每次都不一样
     name = rng.integers(0, 2, (1, 9, 1)) * 255 * np.ones(3)
-    a[10:24, 270:360, :3] = np.maximum(a[10:24, 270:360, :3], np.kron(name, np.ones((14, 10, 1))))
+    a[10:24, long - 150:long - 60, :3] = np.maximum(RED, np.kron(name, np.ones((14, 10, 1))))
     if mine:
         a[:, :56, :3] = YELLOW
         a[4:30, 6:50, :3] = 90
-        a[:2, :250, :3] = a[32:, :250, :3] = YELLOW
-        a[:2, 250:, :3] = a[32:, 250:, :3] = YELLOW
-    return a
+        a[:2, :, :3] = a[32:, :, :3] = YELLOW
+    else:
+        a[4:30, 6:50, :3] = 90
+        a[4:14, 10:46, :3] = YELLOW                                 # 队友的角色是黄头发
+    if smear:
+        a[:2, :, :3] = a[32:, :, :3] = (150, 170, 110)
+    if ult:
+        a[:, 252:266, :3] = 255
+    left = np.zeros((34, MARK, 4))
+    if assist:                                                      # 我的小头像，也有一圈黄边
+        left[0:16, 14:42] = YELLOW + (255,)
+        left[2:14, 16:40, :3] = 90
+    if number:
+        m = next(a for n, a in killfeed.NUMERALS if n == number)
+        left[8:, 10:] = TEAL + (255,)
+        at = left[19:19 + m.shape[0], MARK - 5 - m.shape[1]:MARK - 5, :3]
+        at += (255 - at) * m[..., None]
+    return np.concatenate([left, a], 1)
+
+
+def feed(rows, seed=0, stats=False):
+    """右上角 720 x 280 的一张图。rows: [(第几行, feed_row 画的一行)]。
+    stats 是打开了统计图，第四行往下会被它盖住一部分。"""
+    rng = np.random.default_rng(seed)
+    out = np.kron(rng.integers(40, 170, (14, 36, 1)) * np.array([1, .9, .8]), np.ones((20, 20, 1)))
+    for slot, r in rows:
+        at = out[4 + 39 * slot:38 + 39 * slot, 720 - r.shape[1]:]
+        at += (r[..., :3] - at) * r[..., 3:] / 255
+    if stats:
+        text = np.random.default_rng(99).integers(0, 2, (3, 29, 1)) * 255 * np.ones(3)
+        out[127:139, 584:700] = np.maximum(out[127:139, 584:700], np.kron(text, np.ones((4, 4, 1))))
+        out[141:143, 583:701] = out[182:184, 583:701] = 255        # 图表的方框
+        out[141:184, 583:585] = out[141:184, 699:701] = 255
+    return out.astype(np.uint8)
 
 
 def digit(n):
@@ -69,12 +107,14 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
         chain.append("[%s][%d:v]overlay=%d:%d:enable='between(t,%.3f,%.3f)'[o%d]" % (
             last, n + 1, x, y, t0, t1 - .001, n))
         last, n = "o%d" % n, n + 1
-    for i, (t, mine) in enumerate(events):       # 每条显示 6 秒，前面的消失后往上顶
-        row_img, marks = feed_row(100 + i, mine), sorted({t, t + 6} | {
-            u + 6 for u, _ in events[:i] if t < u + 6 < t + 6})
+    for i, (t, mine) in enumerate(events):       # 前面的消失以后，后面的往上顶
+        begin = max(s for s, _ in scores if s <= t)
+        nth = sum(1 for u in kills if begin <= u <= t)
+        row_img = feed_row(100 + i, mine, nth if mine and nth >= 3 else 0)
+        marks = sorted({t, t + SHOWN} | {u + SHOWN for u, _ in events[:i] if t < u + SHOWN < t + SHOWN})
         for a, b in zip(marks, marks[1:]):
-            above = sum(1 for u, _ in events[:i] if u + 6 > a + 1e-6)
-            put(row_img, 1900 - 420, 96 + 39 * above, a, b)
+            above = sum(1 for u, _ in events[:i] if u + SHOWN > a + 1e-6)
+            put(row_img, 1900 - row_img.shape[1], 96 + 39 * above, a, b)
     for (t, s), nxt in zip(scores, list(scores[1:]) + [(seconds + 1, 0)]):
         put(digit(s), 812, 38, t, nxt[0])
         put(digit(1), 1088, 38, t, nxt[0])

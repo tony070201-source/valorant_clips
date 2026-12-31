@@ -47,12 +47,6 @@ def part(img, sheet, name):
     raise KeyError(name)
 
 
-def feed360(img, sheet):
-    """击杀提示那一块，横向缩一半，变成识别用的 360x280"""
-    a = part(img, sheet, "feed")
-    return ((a[:, ::2].astype(np.uint16) + a[:, 1::2] + 1) >> 1).astype(np.uint8)
-
-
 def graph(info, sheet, first="", last="format=rgb24"):
     """裁出几块区域、缩小、拼成一张图的滤镜"""
     u = info["h"] / 1080.0

@@ -44,7 +44,7 @@ def test_one_recording_from_start_to_end(match, tmp_path):
 def test_removes_the_dead_time_between_kills(match, tmp_path):
     _, out, _, work = folders(tmp_path)
     info, res, kills, _ = highlights.analyse(match)
-    segs = cutter.segments([kills[0], kills[-1]], res.keys, info["end"])
+    segs = cutter.segments([kills[0].time, kills[-1].time], res.keys, info["end"])
     assert len(segs) == 2 and segs[0][1] < 12.5 < 21 < segs[1][0]
     dst = os.path.join(out, "x.mp4")
     cutter.cut(match, segs, dst, res.keys, res.dts, work)
@@ -65,7 +65,7 @@ def test_stays_continuous_unless_the_pause_is_long(gap, pieces):
 def test_never_cuts_from_the_damaged_part(damaged, tmp_path):
     _, out, chk, work = folders(tmp_path)
     info, res, kills, _ = highlights.analyse(damaged)
-    segs = cutter.segments(kills[:3], res.keys, info["end"])
+    segs = cutter.segments([k.time for k in kills[:3]], res.keys, info["end"])
     assert segs[0][0] >= 4.0                                  # 第一杀前 4 秒有一部分是坏的，从好的地方开始
     assert highlights.do_one(damaged, out, chk, work, True).state == "剪好"
 
@@ -80,7 +80,7 @@ def test_goes_around_a_damaged_stretch_in_the_middle(match, tmp_path):
     assert res.start < .1 and len(res.damaged) == 1 and res.holes == []
     x, y = res.damaged[0]
     assert 7.6 < x <= 9.2 and 10.4 <= y < 11.9
-    segs = cutter.segments(kills[:3], res.keys, info["end"], (), res.damaged)
+    segs = cutter.segments([k.time for k in kills[:3]], res.keys, info["end"], (), res.damaged)
     assert len(segs) == 2 and segs[0][1] <= x + .01 and segs[1][0] >= y - .01
     r = highlights.do_one(p, out, chk, work, True)
     assert (r.state, r.kills) == ("剪好", 3), r.note

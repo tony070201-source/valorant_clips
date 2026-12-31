@@ -2,9 +2,9 @@
 """扫描：每个录像只读一遍，存一份约 10 MB 的小数据，之后改识别办法就不用再读原片。
 
 每个录像一个 zip：
-  info.json     录像信息、关键帧、每张小图的时间、哪里没读到、像是自己击杀的时间
+  info.json     录像信息、关键帧、每张小图的时间、哪里没读到、自己的每次击杀
   sheet.mp4     整段录像每零点几秒一张的小图（击杀提示、比分、子弹数、缩小的整屏）
-  kill_NN.mp4   每次疑似击杀前后约 2.4 秒，每秒 60 张（看有没有甩枪、开了几枪）
+  kill_NN.mp4   每次击杀前后约 2.4 秒，每秒 60 张（看有没有甩枪、开了几枪）
 这些只留在自己电脑上：输出文件夹里会放一个 .gitignore，不会被提交到仓库。
 原片只读，不会改动。能随时关掉，下次接着扫。
 """
@@ -23,12 +23,12 @@ import numpy as np
 
 from . import files, reader
 from .ffmpeg import IS_WIN, encoder, run
-from .killfeed import find_rows, track
+from .killfeed import find_rows, follow
 from .rounds import round_changes
 
-VERSION = 2
+VERSION = 3
 MAX_MINUTES = 12          # 比这更长的整场录像先跳过
-BEFORE, AFTER = 1.9, .5   # 疑似击杀前后各存几秒
+BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
 WORKERS = min(8, max(3, (os.cpu_count() or 4) * 3 // 4))    # 同时扫几个，把显卡和 CPU 都用满
 RESERVE_GB = 20           # 磁盘至少留这么多空间
 
@@ -36,8 +36,8 @@ RESERVE_GB = 20           # 磁盘至少留这么多空间
 def windows(kills, start, end):
     """把每次击杀前后的时间段连起来"""
     out = []
-    for prev, t, _ in kills:
-        a, b = max(min(prev, t) - BEFORE + .25, start), min(t + AFTER, end)
+    for k in kills:
+        a, b = max(k.before - BEFORE + .25, start), min(k.t + AFTER, end)
         if out and a <= out[-1][1] + .3:
             out[-1][1] = max(b, out[-1][1])
         elif b - a > .3:
@@ -83,7 +83,7 @@ def scan_one(path, work):
     def sink(t, img):
         enc.stdin.write(img.tobytes())
         times.append(t)
-        rows.append(find_rows(reader.feed360(img, reader.SCAN)))
+        rows.append(find_rows(reader.part(img, reader.SCAN, "feed")))
         score.append(reader.part(img, reader.SCAN, "score").copy())
         bad.append(reader.broken(reader.part(img, reader.SCAN, "full")))
     try:
@@ -95,18 +95,18 @@ def scan_one(path, work):
     order = np.argsort(times)
     ts = [times[i] for i in order]
     seen = [[] if bad[i] else rows[i] for i in order]
-    loose = track(ts, seen)
-    strict = track(ts, [[x for x in r if x[3]] for r in seen])
+    kills = follow(ts, seen)
     changes = round_changes(np.array(ts), np.array([score[i] for i in order])) if len(ts) > 9 else []
     clips = []
-    for i, (a, b) in enumerate(windows(loose, res.start, info["end"])):
+    for i, (a, b) in enumerate(windows(kills, res.start, info["end"])):
         name = "kill_%02d.mp4" % i
         clips.append(dict(file=name, **save_window(path, info, a, b, os.path.join(work, name))))
     out.update(start=round(res.start, 3), times=[round(t, 4) for t in times],
                broken=[i for i, x in enumerate(bad) if x], holes=res.holes, damaged=res.damaged,
                steps=res.steps,
                keys=[round(float(x), 5) for x in res.keys], dts=[round(float(x), 5) for x in res.dts],
-               strict=[round(k[1], 3) for k in strict], loose=[round(k[1], 3) for k in loose],
+               kills=[dict(t=round(k.t, 3), before=round(k.before, 3), last=round(k.last, 3),
+                           number=k.number, ult=k.ult, early=k.early) for k in kills],
                changes=[round(c, 2) for c in changes], clips=clips,
                sec=[round(t1 - t0, 1), round(time.monotonic() - t1, 1)])
     return out
@@ -180,7 +180,7 @@ def main(base, dst=None):
                 note = r["skip"]
             else:
                 lost = sum(b - a for a, b in r["holes"])
-                note = "读到 %d 张图，疑似击杀 %d 次，用时 %d 秒" % (len(r["times"]), len(r["loose"]), sum(r["sec"]))
+                note = "读到 %d 张图，自己击杀 %d 次，用时 %d 秒" % (len(r["times"]), len(r["kills"]), sum(r["sec"]))
                 if r["start"] > 1:
                     note += "；开头 %.0f 秒是坏的" % r["start"]
                 for a, b in r["damaged"]:

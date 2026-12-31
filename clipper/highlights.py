@@ -5,8 +5,8 @@ import os
 import numpy as np
 
 from . import cutter, files, reader
-from .killfeed import own_rows, track
-from .rounds import choose, hint, round_changes, split_rounds
+from .killfeed import find_rows, follow
+from .rounds import choose, count, hint, round_changes, split_rounds
 
 MIN_KILLS_UNNAMED = 3     # 没改过名的录像，至少几杀才剪
 MAX_MINUTES = 12          # 比这更长的整场录像先跳过
@@ -20,7 +20,7 @@ class Result:
 
 
 def analyse(path):
-    """读一遍录像，返回 (info, Reading, 击杀时间, 比分变化时间)"""
+    """读一遍录像，返回 (info, Reading, 自己的击杀, 比分变化时间)"""
     info = reader.probe(path)
     if info["dur"] > MAX_MINUTES * 60:
         raise RuntimeError("录像有 %d 分钟，太长了，这个要单独处理" % (info["dur"] / 60))
@@ -29,7 +29,7 @@ def analyse(path):
     def sink(t, img):
         bad = reader.broken(reader.part(img, reader.CUT, "full"))
         times.append(t)
-        rows.append([] if bad else own_rows(reader.feed360(img, reader.CUT)))
+        rows.append([] if bad else find_rows(reader.part(img, reader.CUT, "feed")))
         score.append(reader.part(img, reader.CUT, "score").copy())
     res = reader.read(path, info, reader.CUT, sink)
     if not times:
@@ -37,7 +37,7 @@ def analyse(path):
         raise RuntimeError("解码失败：%s" % (last[0] if last else "整段都没有完好的画面"))
     order = np.argsort(times)
     ts = np.array(times)[order]
-    kills = sorted((a + b) / 2 for a, b, _ in track(ts, [rows[i] for i in order]))
+    kills = [k for k in follow(ts, [rows[i] for i in order]) if not k.early]   # 开头就在的，击杀本身没录到
     return info, res, kills, round_changes(ts, np.array([score[i] for i in order]))
 
 
@@ -67,15 +67,16 @@ def do_one(path, out, chk, work, named):
     lost = sum(b - a for a, b in res.holes + res.damaged) + res.start
     unread = "；原片有 %.0f 秒是坏的或没读到" % lost if lost >= 1 else ""
     if not best:
-        return Result("没剪", note="没认出你自己的击杀" + unread)
-    if not named and len(best) < MIN_KILLS_UNNAMED:
-        return Result("没剪", len(best), note="一回合最多 %d 杀" % len(best) + unread)
+        return Result("没剪", note="没认出你自己的击杀（回放里的提示没有黄边，认不出来）" + unread)
+    n, at = count(best), [k.time for k in best]
+    if not named and n < MIN_KILLS_UNNAMED:
+        return Result("没剪", n, note="一回合最多 %d 杀" % n + unread)
     keys, dts = res.keys, res.dts
     if len(keys) > 3 and dts[0] < 0:            # 开头那一帧解码时间为负，拼接时会错位，跳过
         keys, dts = keys[1:], dts[1:]
-    segs = cutter.segments(best, keys, info["end"], changes, res.damaged)
+    segs = cutter.segments(at, keys, info["end"], changes, res.damaged)
     if not segs:
-        return Result("没剪", len(best), note="击杀都在原片坏掉的那一段里" + unread)
+        return Result("没剪", n, note="击杀都在原片坏掉的那一段里" + unread)
     cutter.cut(path, segs, dst, keys, dts, work)
     seconds = sum(b - a for a, b in segs)
     try:
@@ -83,13 +84,13 @@ def do_one(path, out, chk, work, named):
     except RuntimeError:
         files.remove(dst)
         raise
-    cutter.contact_sheet(dst, segs, best, os.path.join(chk, stem + ".jpg"))
+    cutter.contact_sheet(dst, segs, at, os.path.join(chk, stem + ".jpg"))
     for old in (".part.mp4", ".list.txt"):      # 旧版本没改名成功时留下的半成品
         if os.path.exists(dst + old):
             files.remove(dst + old)
     notes = ["分成 %d 段拼接" % len(segs)] if len(segs) > 1 else []
-    if want and len(best) != want:
-        notes.append("名字写 %d 杀，认出 %d 杀" % (want, len(best)))
+    if want and n != want:
+        notes.append("名字写 %d 杀，认出 %d 杀" % (want, n))
     notes.append("原片 " + " + ".join("%d:%02d-%d:%02d" % (
         a // 60, a % 60, b // 60, b % 60) for a, b in segs))
-    return Result("剪好", len(best), seconds, os.path.getsize(dst) / 1e9, "；".join(notes) + unread)
+    return Result("剪好", n, seconds, os.path.getsize(dst) / 1e9, "；".join(notes) + unread)
