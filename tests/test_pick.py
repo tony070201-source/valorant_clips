@@ -237,6 +237,18 @@ def test_what_is_never_cut_apart():
     assert pick.whole(pick.Scene("transfer", a[2:], True), held, TIMING) == [(60.0, 69.5)]
 
 
+def test_holding_one_place_in_a_clutch():
+    """残局里隔 20 到 25 秒的，中间一直守在同一个地方才连着；到处跑的、更久的、中间还有队友的，照旧剪开"""
+    def linked(gap, stayed, alive=(1, 2), before=(1, 3), **timing):
+        a, b = kill(10, alive=before), kill(10 + gap, alive=alive)
+        b.stayed = stayed
+        return pick.whole(pick.Scene("2k", [a, b], False), [], dict(TIMING, **timing)) == [(10, 10 + gap)]
+    assert linked(20, None) and linked(20, .1) and linked(20.25, .8) and linked(25, 1.0)
+    assert not linked(20.25, .79) and not linked(20.25, None) and not linked(25.25, 1.0) and not linked(22, 1.0, (2, 2))
+    assert linked(20, None, before=(3, 3)) and not linked(22, 1.0, before=(3, 3)) and not linked(22, 1.0, before=None)
+    assert linked(40, .9, clutch_stay=45) and not linked(22, 1.0, clutch_stay=0)
+
+
 def test_put_away_and_taken_out_again():
     """飞刀收起来换了几秒枪又拿出来，还是同一个大招；隔太久、中间死了或者换了回合的，是两次"""
     s = pick.Scene("2k", [kill(46), kill(52, gun="knife")], False)

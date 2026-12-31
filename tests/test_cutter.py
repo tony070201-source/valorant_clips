@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -235,14 +236,14 @@ def test_other_rules_do_not_care_about_the_shots():
 
 
 def calm(*noisy, cast=(), talk=(), reloads=(), level=-5, fired=((20.0, 20.0), (50.0, 50.0)), kills=(20.0, 50.0), scenes=None,
-         keys=KEYS, damaged=(), deaths=(), **timing):
+         keys=KEYS, damaged=(), deaths=(), back={}, **timing):
     """两杀隔 30 秒，本来留 [14, 22] 和 [48, 56]。noisy: 这几段里有声音，level 分贝，别的时候很静；
     cast、talk、reloads: 在放技能、有人在说话、在换弹的几段"""
     loud = [-40] * 800
     for a, b in noisy:
         loud[int(round(a * 10)):int(round(b * 10))] = [level] * int(round((b - a) * 10))
     return cutter.segments(scenes or [(list(kills), False)], keys, 80.0, {}, damaged, dict(cutter.TIMING, **timing), deaths,
-                           fired=fired, talk=talk, loud=loud, cast=cast, reloads=reloads)
+                           fired=fired, talk=talk, loud=loud, cast=cast, reloads=reloads, back=back)
 
 
 @pytest.mark.parametrize("noisy, cast, stop, go", [
@@ -399,9 +400,12 @@ def test_the_end_of_every_clip_waits_for_the_sentence(talk, died, won, stop):
 @pytest.mark.parametrize("talk, stop", [
     ([], 29.75), ([(26.0, 28.5)], 29.75), ([(30.0, 32.0)], 29.75),
     ([(28.0, 31.5)], 31.5), ([(28.0, 34.1)], 34.1), ([(28.0, 34.75)], 34.75),      # 还在惊呼：最多再等 5 秒
-    ([(28.0, 30.0)], 29.75), ([(28.0, 30.05)], 30.05),        # 最后一个字已经说完了，不为了一点尾音闪进下一回合
-    ([(29.6, 30.0)], 29.75),
-    ([(29.7, 30.3)], 30.3), ([(29.5, 32.4)], 32.4),           # 快换回合了才开口的，也是队友：等他说完
+    ([(28.0, 30.0)], 29.75), ([(29.6, 30.0)], 29.75),         # 最后一个字已经说完了，不为了一点尾音放进下一回合
+    ([(28.0, 30.1)], 30.75),                                  # 话还没完的，进去了就至少放 1 秒，不会只闪一下
+    ([(28.0, 30.74)], 30.75), ([(28.0, 30.8)], 30.8),
+    ([(29.7, 30.3)], 30.75), ([(29.5, 32.4)], 32.4),          # 快换回合了才开口的，也是队友：等他说完
+    ([(28.0, 30.3), (30.5, 32.0)], 32.0), ([(28.0, 30.3), (30.8, 32.0)], 30.75),      # 放完那 1 秒又有人说到一半的，也等他说完，还没开口的不等
+    ([(28.0, 30.3), (30.5, 36.0)], 32.25), ([(28.0, 31.0), (31.5, 33.0)], 31.0),      # 一共还是最多 5 秒，说不完的只等一半
 ])
 def test_stays_until_the_next_round_begins(talk, stop):
     """23 秒时分出输赢，自己还活着：留到下一回合开始以前的最后一张画面，不会为了对齐关键帧多带进来一张"""
@@ -453,8 +457,8 @@ def test_a_sentence_that_has_just_ended():
     """停的时候响的是有人说话，正好说完了：后面没声音，不算突然断掉，不用再放。说完了枪还在响的，放到静下来"""
     def stop(talk, *noisy):
         return cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(23.0), talk=[talk], loud=quiet_except(*noisy))[-1][1]
-    assert stop((27.0, 29.9), (28.0, 29.9)) == stop((27.0, 29.85), (28.0, 29.9)) == 29.75 and stop((27.0, 30.4), (28.0, 30.2)) == 30.4
-    assert stop((27.0, 29.9), (28.0, 32.0)) == stop((27.0, 30.4), (28.0, 32.0)) == 32.3
+    assert stop((27.0, 29.9), (28.0, 29.9)) == stop((27.0, 29.85), (28.0, 29.9)) == 29.75 and stop((27.0, 30.9), (28.0, 30.7)) == 30.9
+    assert stop((27.0, 29.9), (28.0, 32.0)) == stop((27.0, 30.9), (28.0, 32.0)) == 32.3
     assert stop((27.0, 29.5), (28.0, 29.7)) == 29.75 and stop((27.0, 29.4), (28.0, 29.7)) == 30.8          # 早就说完了的，响的是别的
 
 
@@ -464,7 +468,7 @@ def test_what_begins_later_is_not_waited_for():
         return cutter.segments([([16.0, 20.0], False)], KEYS, 80.0, over(23.0) if until == 29.75 else {23.0: until}, talk=talk,
                                loud=quiet_except(*[(round(a, 1), round(b - .2, 1)) for a, b in talk], *more))[-1][1]
     assert stop(29.72, (29.74, 31.7)) == 29.72 and stop(29.75, (27.0, 29.5), (29.9, 31.4)) == 29.75
-    assert stop(29.75, (27.0, 30.4), (30.75, 32.0)) == 30.4
+    assert stop(29.75, (27.0, 30.9), (31.25, 32.0)) == 30.9
     assert stop(29.75, (27.0, 29.5), (30.1, 31.4), more=[(29.3, 30.1)]) == 31.5             # 说完以后还有别的在响
 
 
@@ -503,6 +507,16 @@ def test_a_single_kill_does_not_run_into_the_next_round_either():
     for until, stop in ((26.0, 23.0), (22.5, 22.5), (20.25, 21.0)):
         assert cutter.segments([([20.0], True)], KEYS, 80.0, {until - 6.75: until}) == [[17.0, stop]]
     assert cutter.segments([([20.0], True)], KEYS, 80.0, {15.75: 22.5}, talk=[(21.0, 24.0)]) == [[17.0, 24.0]]
+
+
+def test_the_second_of_the_next_round_may_take_longer():
+    """5 秒以内说得完，可是进了下一回合还放不满 1 秒：多等一点，不能只闪一下，也不能不让他说完"""
+    def stop(*talk, until=27.6, **timing):
+        return cutter.segments([([20.0], True)], KEYS, 80.0, {20.85: until}, timing=dict(cutter.TIMING, **timing), talk=talk)[-1][1]
+    assert stop((22.0, 28.0)) == 28.6 and stop((22.0, 27.8)) == 27.6 and stop((22.0, 26.9)) == 27.0
+    assert stop((22.0, 28.6), until=27.8) == 28.8             # 5 秒到了还没说完，可是再一会就说完了
+    assert stop((22.0, 40.0)) == stop((22.0, 28.0), (28.3, 40.0)) == 25.5             # 那时还有人在说个不停的，照旧只等一半
+    assert stop((22.0, 28.0), talk=0) == 23.0
 
 
 def test_an_ultimate_does_not_run_into_the_next_round():
@@ -623,6 +637,32 @@ def test_a_death_that_is_not_at_the_end():
     assert cutter.segments([([20.0], True)], KEYS, 80.0, deaths=[19.75]) == [[17.0, 23.0]]
 
 
+def test_a_kill_after_coming_back_begins_before_his_death():
+    """死了开大招活过来才打死的（比如 Clove）：从死以前 6 秒放起，看得到是怎么死的、怎么活过来的。只剪几秒的，是死以前 3 秒"""
+    def segs(*kills, died=55.0, short=False, **more):
+        return cutter.segments([(list(kills), short)], KEYS, 80.0, deaths=[died], back={60.0: died}, **more)
+    assert segs(60.0) == [[49.0, 66.0]] and segs(60.0, short=True) == [[52.0, 63.0]]
+    assert segs(20.0, 60.0) == [[14.0, 25.5], [49.0, 66.0]]
+    shots = lambda *t: dict(fired=[(x, x) for x in t])
+    assert segs(20.0, 60.0, **shots(20.0, 54.0, 60.0)) == [[14.0, 22.0], [52.0, 66.0]]              # 死以前开过枪的，从第一枪以前 2 秒
+    assert segs(20.0, 60.0, **shots(20.0, 58.0, 60.0)) == [[14.0, 22.0], [49.0, 66.0]]              # 活过来以后才开的枪不算
+    close = dict(cutter.TIMING, before=2.0, after=1.0)
+    assert segs(45.0, 60.0, timing=close) == [[43.0, 66.0]] and segs(44.0, 60.0, timing=close) == [[42.0, 45.0], [53.0, 66.0]]     # 隔多久，也算到死的那一下
+    assert segs(44.75, 60.0, **shots(44.75, 55.0, 60.0)) == [[38.75, 46.75], [53.0, 66.0]]          # 10 秒也从死的时候算起
+    assert segs(45.0, 60.0, **shots(45.0, 55.0, 60.0)) == [[39.0, 66.0]]
+    assert segs(40.0, 60.0, **shots(40.0, 47.0, 54.0, 60.0)) == [[34.0, 66.0]]                      # 死以前还在打别人，剪不掉几秒的不剪
+    assert segs(20.0, 60.0, 62.0, damaged=[(56.0, 57.0)]) == [[14.0, 25.5], [57.0, 68.0]]           # 坏画面还是要绕开
+    both = [([20.0], False), ([60.0], True)]                                                       # 前一处高光还是停在它自己的结尾
+    assert cutter.segments(both, KEYS, 80.0, deaths=[55.0], back={60.0: 55.0}) == [[14.0, 26.0], [52.0, 63.0]]
+
+
+def test_a_death_that_is_shown_does_not_force_a_cut():
+    """中间只剪得掉 7 秒，两头怎么剪都很响：不剪。他死的那一下在后一段里，剪掉的不是队友的视角"""
+    noise, more = ((20.0, 23.4), (28.0, 31.0)), dict(kills=(20.0, 40.0), fired=((20.0, 20.0), (31.0, 31.0), (40.0, 40.0)), deaths=[31.0])
+    assert calm(*noise, back={40.0: 31.0}, **more) == [[14.0, 46.0]]
+    assert calm(back={40.0: 31.0}, **more) == [[14.0, 22.0], [29.0, 46.0]]
+
+
 def test_some_stretches_are_never_cut():
     """残局、一整个技能：中间不剪，头尾各多留一秒，中间死没死都一样；坏画面还是要绕开"""
     whole = [(12.0, 52.0)]
@@ -661,6 +701,15 @@ def test_a_round_that_cannot_be_cut_is_no_clip(place):
     assert clips == [] and "坏掉" in why
     (c,), why, _, _ = highlights.plan(dict(r, damaged=[(15.0, 21.0)]), True, place.conf)
     assert c.segs == [[21.0, 28.0]] and why == ""
+
+
+def test_coming_back_is_only_for_modes_with_rounds(place):
+    """死斗里死了都会重生，跟大招没关系：照样从击杀以前 6 秒开始"""
+    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (30.0, 32.0)], changes=[], won=[], until=[], away=[], deaths=[22.0], held=[],
+             fired=[], talk=[], loud=[], cast=[], reloads=[], keys=KEYS, dts=KEYS, damaged=[], holes=[], start=0.0, info=dict(end=80.0))
+    for won, start in ([], 16.0), (None, 24.0):
+        (c,), _, _, _ = highlights.plan(dict(r, won=won), True, place.conf)
+        assert c.segs == [[start, 38.0]]
 
 
 def test_nothing_is_shown_of_what_he_looked_away_to(place):
@@ -737,6 +786,16 @@ def test_temporary_files_stay_out_of_the_synced_folder(place):
     os.makedirs(os.path.join(place.work, "0123456789abcdef" * 2, "x"))
     files.workdir(place.base, place.out)
     assert os.listdir(place.work) == []                       # 上次中途关掉留下的，清掉
+
+
+def test_temporary_files_when_the_clips_go_to_another_drive(place, monkeypatch):
+    """用完整个删掉的文件夹：不能正好是谁自己建的"""
+    real, mine = os.stat, os.path.join(place.out, "_tmp")
+    os.makedirs(mine)
+    with monkeypatch.context() as m:
+        m.setattr(files.os, "stat", lambda p, **kw: SimpleNamespace(st_mode=real(p, **kw).st_mode, st_dev=str(p).startswith(place.out)))
+        work = files.workdir(place.base, place.out)
+    assert os.path.dirname(work) == place.out and work != mine and os.path.isdir(work)
 
 
 def test_waits_while_another_program_holds_the_file(monkeypatch):

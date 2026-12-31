@@ -2,6 +2,9 @@
 """分回合，再挑出要剪的那一回合。"""
 import re
 
+BACK = 14.8                      # 死了以后几秒以内又打死了一个，算是活过来打死的。Clove 的大招活过来以后有 10 秒，
+                                 # 从死的时候算起，看过的 11 次里最晚数到 14.6 秒
+
 
 def _numbered(kills):
     """从本回合第三杀起，游戏在旁边标 III、IV、V……。按这个找出：
@@ -68,6 +71,13 @@ def died(last, over, deaths, won):
     """最后一杀以后，自己在这一回合里是什么时候死的，没死的是 None。over 见 decided，deaths、won 见 cutter.segments。
     分出输赢以后才死的不算死了，不过他一死就输了的，看着可能是比分先变"""
     return min((d for d in deaths if last - .5 < d < over + (0 if over in won else .5)), default=None)
+
+
+def comebacks(times, deaths):
+    """死了又活过来（比如用了 Clove 的大招），接着打死的第一个：{什么时候打死的: 自己是什么时候死的}。times 是每次击杀的时间。
+    隔得更久的不算：多半是等了一阵才被队友救起来，或者已经换了回合。差不到半秒的是同时打死对方，还没活过来"""
+    first = [(min((k for k in times if d + .5 < k <= d + BACK), default=None), d) for d in sorted(deaths)]
+    return {k: d for k, d in first if k is not None}
 
 
 def count(group):

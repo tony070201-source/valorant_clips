@@ -232,6 +232,14 @@ def timer(seconds):
     return a
 
 
+def sign(seed):
+    """小地图上面写的地名：白字，周围是透明的，300 x 34 像素。写的不是真的字，一个 seed 是一个地方"""
+    a = np.zeros((34, 300, 4))
+    a[..., :3] = 255
+    a[9:29, 90:210, 3] = 255 * np.kron(np.random.default_rng(seed).random((5, 30)) < .3, np.ones((4, 4)))
+    return a
+
+
 def speech(seconds, said, shots=()):
     """一段假声音（每秒 16000 个数）：一直有一点沙沙声；said 里的几段 [(从, 到)] 有人在说话：音调有高有低，
     一个字一个字地一响一轻；shots 是几声枪响，很响，可是没有音高"""
@@ -249,12 +257,12 @@ def speech(seconds, said, shots=()):
 
 
 def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16,
-              shots=(), alive=(), died=(), held=(), said=(), cast=(), busy=(), filled=(), clock=(), moved=(), **how):
+              shots=(), alive=(), died=(), held=(), said=(), cast=(), busy=(), filled=(), clock=(), moved=(), signs=(), **how):
     """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分, 右边比分)]，右边不写就是 1，None 就不画；
     shots: 什么时候开了一枪；alive: [(从几秒起, 自己这边几个活着, 对方几个)]；died: 自己什么时候死的；
     held: [(哪个大招, 从, 到)] 拿在手上；said: [(从, 到)] 有人在说话；cast: [(第几个技能, 什么时候放出去)]，有的话才画技能；
     busy: [(从, 到)] 枪收起来了，手上在忙别的；filled: 什么时候换了弹，写了的话每一枪也画备弹；
-    clock: [(从几秒起, 计时器从几往下数, 数几下)]；moved: 什么时候整个画面一下子换了地方；
+    clock: [(从几秒起, 计时器从几往下数, 数几下)]；moved: 什么时候整个画面一下子换了地方；signs: [(从几秒起, 在哪个地方)]，见 sign；
     how: 用什么打的，见 feed_row"""
     work = os.path.dirname(path)
     args, chain, last, n = [], [], "base", 0
@@ -288,6 +296,8 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
                 put(digit(points), x, 36, t, nxt[0])
     for (t, mine, theirs), nxt in zip(alive, list(alive[1:]) + [(seconds + 1,)]):
         put(heads(mine, theirs), 0, 0, t, nxt[0])
+    for (t, seed), nxt in zip(signs, list(signs[1:]) + [(seconds + 1,)]):
+        put(sign(seed), 110, 10, t, nxt[0])
     marks = [0.0] + sorted([*shots, *filled]) + [seconds + 1]
     left, more = 26, 50
     for a, b in zip(marks, marks[1:]):

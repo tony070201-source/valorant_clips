@@ -124,8 +124,8 @@ def workdir(base, out):
     录像文件夹如果被网盘同步，里面任何新文件（子文件夹里的也算）都会马上被网盘打开，
     改名就会失败。所以放在录像文件夹旁边、同一个盘上；不行才退回 out 里面。"""
     same = os.stat(out).st_dev
-    for d in (os.path.join(os.path.dirname(os.path.abspath(base)), "_valorant_clips_tmp"),
-              os.path.join(out, "_tmp")):
+    for d in (os.path.dirname(os.path.abspath(base)), out):
+        d = os.path.join(d, "_valorant_clips_tmp")   # 用完整个删掉，所以要叫一个别人不会用的名字
         try:
             os.makedirs(d, exist_ok=True)
             if os.stat(d).st_dev == same:            # 同一个盘才能直接改名过去

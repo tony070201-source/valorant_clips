@@ -165,6 +165,15 @@ def test_recording_that_begins_in_the_middle_of_a_round():
     assert times(groups) == [[10, 20]] and rounds.count(groups[0]) == 2
 
 
+def test_the_first_kill_after_coming_back():
+    """死了以后 14.8 秒以内打死的第一个，才算是活过来打死的"""
+    assert rounds.comebacks([10.0, 30.0, 33.0, 60.0], [20.0, 48.0]) == {30.0: 20.0, 60.0: 48.0}
+    assert rounds.comebacks([10.0, 34.75], [20.0]) == {34.75: 20.0}
+    assert rounds.comebacks([10.0, 35.0], [20.0]) == rounds.comebacks([20.0], [20.0]) == rounds.comebacks([], [20.0]) == {}
+    assert rounds.comebacks([30.0], [25.0, 20.0]) == {30.0: 25.0}           # 又死了一次的，看后一次
+    assert rounds.comebacks([20.5, 33.0], [20.0]) == {33.0: 20.0} and rounds.comebacks([20.75, 33.0], [20.0]) == {20.75: 20.0}      # 同时打死对方的不算
+
+
 def test_more_than_five_in_a_round():
     """有人被复活就会超过五杀；死斗里数字一直往上数"""
     kills = [Kill(10), Kill(12)] + [Kill(20 + i, number=i) for i in range(3, 9)]

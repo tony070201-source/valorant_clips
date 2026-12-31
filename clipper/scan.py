@@ -21,14 +21,15 @@ from collections import deque
 
 import numpy as np
 
-from . import ability, alive, clock, enemy, files, moves, reader, voice
+from . import ability, alive, clock, enemy, files, moves, places, reader, voice
 from .ffmpeg import encoder, pictures, run
 from .killfeed import Kill, deaths, find_fall, find_rows, follow, own_name
+from .rounds import apart
 from .score import both, digits, round_ends
 from .shapes import draw
 
 VERSION = 3               # 存的东西变了就加一
-RECOGNISER = 14           # 识别办法变了就加一，旧结果会自动重做
+RECOGNISER = 15           # 识别办法变了就加一，旧结果会自动重做
 MAX_MINUTES = 90          # 比这更长的不剪，多半不是一场比赛
 BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
 
@@ -193,6 +194,14 @@ def study(k, recent, info):
     k.alive = alive.count([reader.part(f, reader.KILL, "full") for t, f in recent if shot - .4 < t < shot - .1], info)
 
 
+def waits(path, r):
+    """残局里隔得久的两杀，回去看原片：中间是不是一直守在同一个地方。r 是识别结果，记在后一杀上"""
+    kills = [unpack(k) for k in r["kills"]]
+    for a, b, saved in zip(kills, kills[1:], r["kills"][1:]):
+        if b.alive and b.alive[0] == 1 and places.SHORT < b.time - a.time < places.LONG and not apart(a, b, r["changes"]):
+            saved["stayed"] = round(places.stayed(path, r["info"], r["keys"], a.time, b.time), 2)
+
+
 def pack(k):
     """击杀变成能存进 json 的样子"""
     out = {n: getattr(k, n) for n in k.__slots__ if n not in ("move", "foe")}
@@ -278,6 +287,7 @@ def load(path, store, work, keep=False):
             if keep or have:                                 # 本来就留着小图的，换成新的
                 save(packed, lambda dst: zip_up(tmp, dst))
             r = recognise(tmp)
+        waits(path, r)
         r["loud"], r["talk"] = voice.listen(path)
         save(saved, lambda dst: write_json(r, dst))
         return r, did

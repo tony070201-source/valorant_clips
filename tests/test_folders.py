@@ -52,20 +52,24 @@ def test_tells_the_accounts_apart():
     assert folders.whose(dict(name="a", me=seen("mika")), book[1:], {}) is None
     assert folders.whose(dict(name="a", me=seen("")), book, {}) == ""          # 看不清名字
     assert folders.whose(dict(name="a", me=[]), [], {}) == "" and folders.whose(dict(name="a", me=seen("mi")), [], {}) is None
-    a = book[0][1].copy()
-    a[12, folders.ends(a) + 1] = .5                                            # 边上模糊一点，结尾就会差一两列
-    assert folders.alike(folders.picture(dict(me=seen("mika"))), a) > .9
+    a, end = book[0][1].copy(), folders.ends(book[0][1])
+    a[11:13, end + 1] = .5                                                     # 边上模糊一点，结尾就会差一两列
+    a[12, end + 7] = a[:3] = a[23] = .9                                        # 右边亮了一个点，上下各有一条亮边
+    assert folders.ends(a) == end + 2 and folders.alike(folders.picture(dict(me=seen("mika"))), a) > .9
+    a, b = book[2][1], book[2][1].copy()
+    b[:, folders.ends(a):folders.ends(a) + 4] = 1                              # 多出来一块的：短的盖到长的上面看不见，反过来才看得见
+    assert folders.alike(a, b) == folders.alike(b, a) < .8 < folders.on(b, a)
     long = folders.picture(dict(me=seen("abcdefghijklmnopqrstuvwx", gun="")))                                   # 长得放不下的也不能出错
     assert folders.ends(long) > 165 and folders.alike(long, long) > .9
 
 
 def test_a_name_is_known_again_when_it_looks_a_bit_different():
     """真录像里位置会差一两格，也没有这么干净：同一个名字常常只有六七成像"""
-    book, noise = [crop(n) for n in ("mika", "bolt")], np.random.default_rng(3).normal(0, .32, (24, 172))
+    book, noise = [crop(n) for n in ("mika", "bolt")], np.random.default_rng(3).normal(0, .5, (24, 172))
     for name, a in book:
         for down, right in ((-1, -2), (1, 2)):
             b = np.clip(np.roll(a, (down, right), (0, 1)) + noise * (np.arange(172) < folders.ends(a) + 2), 0, 1)
-            assert .57 < folders.alike(b, a) < .8 and folders.whose(dict(name="a", me=shapes.draw(b)), book, {}) == name
+            assert .53 < folders.alike(b, a) < .75 and folders.whose(dict(name="a", me=shapes.draw(b)), book, {}) == name
 
 
 def test_only_the_own_name_is_looked_at():
@@ -84,7 +88,8 @@ def test_only_the_own_name_is_looked_at():
     white = [now[0]._replace(me=rng.integers(0, 2, now[0].me.shape) * 255.0) for _ in range(2)]                 # 有两条后面正好在闪
     assert np.abs(own([0.0, .2, .4, .6, .8], [now, now, now, white[:1], white[1:]], [kill]) - clean).max() < .1
     beside = [white[0]._replace(border=now[0].border + 30)] * 3                                                 # 左边对得上，右边对不上
-    assert np.array_equal(own([0.0, .2], [now, beside], [kill]), clean)
+    off = [white[0]._replace(left=now[0].left + 3)] * 3                        # 差了 3 格，叠起来会糊：没有更准的才用
+    assert np.array_equal(own([0.0, .2, .4], [now, beside, off], [kill]), clean) and own([.2], [off], [kill]).any()
 
 
 def test_a_name_not_seen_before_gets_a_number(place):
@@ -121,6 +126,8 @@ def test_a_name_not_seen_before_gets_a_number(place):
     ("jett 3k", [3], True, True, 3), ("jett 4k", [5], True, True, 5),          # 名字里写少了的，听片子的
     ("jett 4k", [3], True, True, 4), ("neon ace", [4], True, True, 5),         # 写多了的，那一杀可能算成了助攻
     ("jett 1v5", [3], True, True, 3), ("jett 4k+2k", [2], True, False, 2), ("op flick", [1], True, True, 1),
+    ("almost ace 4k", [4], True, True, 4), ("jett 4k+2k", [2], True, True, 2), ("jett 4k+2k", [3], True, True, 4),
+    ("jett 4k+2k", [3], True, False, 3),                                       # 剪成了两个的，这一个本来就够数了
     ("Valorant 2026.01.01 - 10.00.00.01 9k", [2, 1], False, True, 3)])
 def test_the_folder_says_how_many_kills(name, kills, named, only, want):
     found = [Scene("x", [Kill(10.0 * i + j) for j in range(n)], False) for i, n in enumerate(kills)]
@@ -140,8 +147,8 @@ def test_folders_inside_each_other():
 
 def test_a_clip_is_found_in_whatever_folder_it_lies(match, tmp_path, monkeypatch):
     name = scan.stem(match)
-    place = Place(tmp_path, folders=["account", "kills"], accounts={"_mika": [name]})
-    clip, file = os.path.join("_mika", "3杀", name + " - highlight.mp4"), name + " - highlight.mp4"
+    place = Place(tmp_path, folders=["account", "kills"], accounts={"$mika": [name]})
+    clip, file = os.path.join("$mika", "3杀", name + " - highlight.mp4"), name + " - highlight.mp4"
     at = lambda *p: os.path.join(place.out, *p)
     assert highlights.do_one(match, True, place.job).state == "剪好" and highlights.finished(name, place.out) == [clip]
     assert highlights.do_one(match, True, place.job).state == "已有" and highlights.recall(match, True, place.job).files == 1
@@ -202,6 +209,7 @@ def test_capitals_make_no_difference_on_windows(place):
             g.write(b"x")
     assert highlights.finished("jett 3k", place.out) == ["Jett 3K - highlight.mp4"]
     assert highlights.finished("Op", place.out) == ["op (1 of 2) - 3k.mp4", "OP (2 of 2) - 1tap.mp4"]
+    assert folders.whose(dict(name="Jett 3k", me=[]), [], {"mika": ["op", "jett 3K"]}) == "mika"
 
 
 def test_settings_for_folders(tmp_path, monkeypatch):

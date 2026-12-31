@@ -24,6 +24,7 @@ AREAS = {
     "score": ("middle", -180, 28, 360, 44),      # 比分和倒计时
     "ammo": ("middle", 280, 995, 160, 60),       # 子弹数
     "aim": ("middle", -120, 420, 240, 240),      # 准星周围
+    "place": ("left", 110, 10, 300, 34),         # 小地图上面写的地名
     "full": None,                                # 整个画面
 }
 # 几块区域拼成一张小图：(总宽, 总高, [(区域, 宽, 高, 放在 x, 放在 y)])
@@ -61,7 +62,7 @@ def graph(info, sheet, first="", last="format=rgb24"):
         crop = ""
         if AREAS[name]:
             side, x, y, bw, bh = AREAS[name]
-            x0 = (info["w"] if side == "right" else info["w"] / 2.0) + x * u
+            x0 = dict(left=0, middle=info["w"] / 2.0, right=info["w"])[side] + x * u
             crop = "crop=%d:%d:%d:%d," % (even(bw * u), even(bh * u), max(0, even(x0)), even(y * u))
         out.append("[a%d]%sscale=%d:%d:flags=area:in_color_matrix=bt709,format=yuv444p[b%d]"
                    % (i, crop, w, h, i))
@@ -234,6 +235,11 @@ def fetch(path, info, sheet, want, dense, take, res, stop_at):
     return got
 
 
+def moments(a, b):
+    """从 a 到 b 秒，每 GRID 秒一个时间。都是 GRID 的整数倍：完整解码的时候，ffmpeg 只给得出这些时间的图"""
+    return np.arange(np.ceil(a / GRID), b / GRID) * GRID
+
+
 def gaps(times, start, end, skip=()):
     """start..end 之间哪几段没有图。结尾那一小段更严，最后一杀常常就在那里。
     skip 是已经知道坏掉的几段，不算。"""
@@ -282,9 +288,7 @@ def read(path, info, sheet, sink, seconds=420):
         else:
             spans.append([a, b])
     for a, b in spans:
-        grid = np.arange(a, b - .02, GRID)
-        if len(grid):
-            fetch(path, info, sheet, grid, True, take, res, stop_at)
+        fetch(path, info, sheet, moments(a, b), True, take, res, stop_at)
     res.holes = gaps(res.times, res.start, end, res.damaged)
     if len(good) and not got.any():               # 关键帧太稀，走的是完整解码：索引里的关键帧照样能用来剪
         got[:] = True
