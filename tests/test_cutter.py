@@ -220,6 +220,94 @@ def test_other_rules_do_not_care_about_the_shots():
         == [[14.0, 22.0], [24.0, 34.0]]                       # 隔不到 10 秒的，中间只少了坏画面
 
 
+def calm(*noisy, cast=(), level=-5, fired=((20.0, 20.0), (50.0, 50.0)), kills=(20.0, 50.0), scenes=None, keys=KEYS, damaged=(),
+         deaths=(), **timing):
+    """两杀隔 30 秒，本来留 [14, 22] 和 [48, 56]。noisy: 这几段里有声音，level 分贝，别的时候很静；cast: 在放技能的几段"""
+    loud = [-40] * 800
+    for a, b in noisy:
+        loud[int(round(a * 10)):int(round(b * 10))] = [level] * int(round((b - a) * 10))
+    return cutter.segments(scenes or [(list(kills), False)], keys, 80.0, (), damaged, dict(cutter.TIMING, **timing), deaths,
+                           fired=fired, loud=loud, cast=cast)
+
+
+@pytest.mark.parametrize("noisy, cast, stop, go", [
+    ([], [], 22.0, 48.0),
+    ([(20.0, 23.5)], [], 23.75, 48.0), ([(20.0, 23.6)], [], 24.0, 48.0),          # 停下来以前那 0.3 秒是静的
+    ([(46.0, 49.0)], [], 22.0, 45.75), ([(45.9, 49.0)], [], 22.0, 45.5),          # 接上以后那 0.3 秒也是
+    ([(20.0, 23.5), (46.0, 49.0)], [], 23.75, 45.75),
+    ([(22.0, 26.0), (45.0, 48.0)], [], 22.0, 48.0),                               # 剪掉的那一边再响也听不到
+    ([(19.0, 21.8)], [], 22.25, 48.0), ([(48.2, 49.0)], [], 22.0, 47.75),
+    ([(20.0, 21.5), (21.8, 23.0)], [], 21.75, 48.0),                              # 往前一点就有静的，不用往后等
+    ([(20.0, 30.0), (40.0, 50.0)], [], 22.0, 48.0),                               # 3.5 秒里一直有声音的，照本来的剪
+    ([(20.0, 25.2)], [], 25.5, 48.0), ([(20.0, 25.3)], [], 22.0, 48.0),           # 最多多留 3.5 秒
+    ([(44.8, 49.0)], [], 22.0, 44.5), ([(44.7, 49.0)], [], 22.0, 48.0),
+    ([], [(21.0, 23.25)], 23.25, 48.0), ([], [(46.5, 48.75)], 22.0, 46.5),        # 正在放技能，画面里的动画也不断开
+    ([], [(21.75, 23.25)], 21.75, 48.0), ([], [(46.0, 48.25)], 22.0, 48.25),      # 离哪头近就剪在哪头
+])
+def test_cuts_where_it_is_calm(noisy, cast, stop, go):
+    """中间剪掉的，两头挪到没有声音、也没在放技能的时候；成品从哪里开始、到哪里结束不变"""
+    assert calm(*noisy, cast=cast) == [[14.0, stop], [go, 56.0]]
+    assert calm(*noisy, cast=cast, calm=0) == [[14.0, 22.0], [48.0, 56.0]]
+
+
+def test_waiting_must_be_worth_it():
+    """多看一秒走路，要能静 3 分贝以上"""
+    assert calm((20.0, 23.4), level=-18) == [[14.0, 22.0], [48.0, 56.0]]          # 只比静的时候响 4 分贝
+    assert calm((20.0, 23.4), level=-16) == [[14.0, 23.75], [48.0, 56.0]]
+    assert calm((20.0, 22.7), level=-18) == [[14.0, 23.0], [48.0, 56.0]]
+
+
+def test_an_ability_counts_as_much_as_twenty_decibels():
+    """技能放到一半又有声音的，两样放在一起比"""
+    assert calm((20.0, 21.7), (24.0, 26.0), level=-12, cast=[(21.2, 24.0)]) == [[14.0, 24.0], [48.0, 56.0]]
+    assert calm((20.0, 21.5), (22.7, 26.0), level=-10, cast=[(21.0, 25.6)]) == [[14.0, 22.0], [48.0, 56.0]]
+
+
+def test_every_cut_of_a_clip_is_calm():
+    far = dict(kills=(20.0, 45.0, 70.0), fired=((20.0, 20.0), (45.0, 45.0), (70.0, 70.0)))
+    assert calm(**far) == [[14.0, 22.0], [43.0, 47.0], [68.0, 76.0]]
+    assert calm((45.0, 48.5), **far) == [[14.0, 22.0], [43.0, 48.75], [68.0, 76.0]]
+
+
+def test_no_kill_is_lost_to_a_calm_moment():
+    """把打完、开打以前留的时间改得很短的，也不会挪到击杀的那一头去"""
+    assert calm((20.0, 26.0), rest=0) == [[14.0, 20.0], [50.0, 56.0]]
+    assert calm((44.3, 50.4), rest=0) == [[14.0, 20.0], [50.0, 56.0]]
+    assert calm((20.1, 26.0), (44.3, 50.4), rest=.25) == [[14.0, 20.25], [49.75, 56.0]]
+
+
+def test_no_waiting_after_his_own_death():
+    """两处高光中间自己死了：死后 3.5 秒就停，再响也不等。前一处高光以前死的不算"""
+    apart = dict(scenes=[([20.0], False), ([50.0], False)])
+    assert calm((20.0, 26.7), deaths=[21.0], **apart) == [[14.0, 24.5], [44.0, 56.0]]
+    assert calm((24.3, 26.7), deaths=[21.0], **apart) == [[14.0, 24.25], [44.0, 56.0]]          # 早一点就静的，还是早一点
+    assert calm((20.0, 27.7), deaths=[12.0], **apart) == [[14.0, 28.0], [44.0, 56.0]]
+
+
+def test_key_frames_far_apart():
+    """附近没有合适的关键帧，就照本来的剪"""
+    assert calm((20.0, 23.4), keys=[0, 15, 30, 45, 60, 75]) == [[0.0, 22.0], [45.0, 56.0]]
+
+
+def test_a_short_pause_without_a_calm_moment_stays():
+    """中间本来只剪掉 7 秒：挪了以后剪不到 6 秒的地方不能选；两头怎么剪都很响的，干脆不剪"""
+    short = dict(kills=(20.0, 31.0), fired=((20.0, 20.0), (31.0, 31.0)))
+    assert calm(**short) == [[14.0, 22.0], [29.0, 37.0]]
+    assert calm((20.0, 22.4), **short) == [[14.0, 22.75], [29.0, 37.0]]
+    assert calm((20.0, 23.4), **short) == [[14.0, 22.0], [29.0, 37.0]]
+    assert calm((20.0, 23.4), (28.0, 31.0), **short) == [[14.0, 37.0]]
+    assert calm((20.0, 23.4), (28.0, 31.0), level=-15, **short) == [[14.0, 21.5], [27.75, 37.0]]        # 不算很响的还是剪
+    assert calm((20.0, 23.4), (25.5, 30.0), kills=(20.0, 30.0), fired=()) == [[14.0, 36.0]]             # 本来就不剪的，不会变成要剪
+    assert calm(kills=(20.0, 30.5), fired=((20.0, 20.0), (30.0, 30.0))) == [[14.0, 36.5]]
+
+
+def test_calm_moments_are_only_for_what_is_left_out():
+    """坏画面两边、没有声音的录像、只有一段的，都和以前一样"""
+    assert calm((20.0, 23.4), (46.0, 49.0), damaged=[(30.0, 32.0)]) == [[14.0, 22.0], [48.0, 56.0]]
+    assert calm((10.0, 60.0), kills=(20.0, 28.0)) == [[14.0, 34.0]]
+    assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, fired=[(20.0, 20.0), (50.0, 50.0)], cast=[(21.0, 23.25)]) == [[14.0, 23.25], [48.0, 56.0]]
+
+
 def test_ten_seconds_are_counted_from_kill_to_kill():
     """留得再短，10 秒以内也不剪开；每两杀之间单独看"""
     t = dict(cutter.TIMING, before=2.0, after=1.0)
@@ -340,8 +428,8 @@ def test_says_why_nothing_was_cut():
 
 def test_a_round_that_cannot_be_cut_is_no_clip(place):
     """改过名的，那几杀都在坏掉的那一段里：不留空的成品，说得出原因"""
-    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (20.0, 22.0)], changes=[], won=[], deaths=[], held=[], fired=[], talk=[], keys=KEYS,
-             dts=KEYS, damaged=[(15.0, 40.0)], holes=[], start=0.0, info=dict(end=80.0))
+    r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (20.0, 22.0)], changes=[], won=[], deaths=[], held=[], fired=[], talk=[],
+             loud=[], cast=[], reloads=[], keys=KEYS, dts=KEYS, damaged=[(15.0, 40.0)], holes=[], start=0.0, info=dict(end=80.0))
     clips, why, _, _ = highlights.plan(r, True, place.conf)
     assert clips == [] and "坏掉" in why
     (c,), why, _, _ = highlights.plan(dict(r, damaged=[(15.0, 21.0)]), True, place.conf)

@@ -34,7 +34,8 @@ def test_how_each_kill_was_made(tap, place):
     assert [k.move.fired for k in kills] == [1, 3]
     assert np.allclose([k.move.shot for k in kills], [4.875, 10.875], atol=.07)
     assert max(k.move.degrees for k in kills) < 5
-    assert len(r["fired"]) == 2 and all(a < t < b + .3 and b - a < 1 for (a, b), t in zip(r["fired"], (4.875, 10.875)))
+    assert all(any(a - .07 < t < b + .07 for a, b in r["fired"]) for t in (4.875, 10.875))              # 打死人的那一枪在里面
+    assert all(b - a < 1 and min(abs(a - 4.875), abs(a - 10.7)) < .3 for a, b in r["fired"])            # 别的时候没有
     assert os.listdir(place.work) == []
 
 
@@ -46,6 +47,28 @@ def test_the_walk_between_two_fights_is_left_out(tmp_path, place):
     (clip,), _, _, _ = highlights.plan(r, True, place.conf)
     (a, b), (c, d) = clip.segs
     assert a == 0 and 6.8 < b < 7.6 and 22.4 < c < 23.1 and 33 <= d < 33.4
+
+
+def test_pictures_read_afterwards_are_put_in_order(tmp_path, place):
+    """中间卡过、后来才补读的画面存在最后面：开枪、放技能、下包、换弹的时间不能乱"""
+    p = fake.recording(str(tmp_path / "Valorant 2026.01.09 jett 2k.mp4"), 20, [5.0, 16.0], gun="vandal",
+                       shots=[4.875, 9.0, 15.875], cast=[(2, 11.0)], busy=[(6.0, 8.0)], filled=[13.5])
+    r, _ = scan.load(p, place.store, place.work, keep=True)
+    assert [round(a) for a, _ in r["fired"]] == [5, 5, 9, 16, 16]
+    assert np.allclose(r["cast"], [[5.75, 8.0], [10.25, 12.5]], atol=.3) and np.allclose(r["reloads"], [[11.75, 14.0]], atol=.3)
+    folder = str(tmp_path / "small")
+    with zipfile.ZipFile(os.path.join(place.store, scan.stem(p) + ".zip")) as z:
+        z.extractall(folder)
+    with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    seen = [x.copy() for x in ffmpeg.pictures(os.path.join(folder, "sheet.mp4"), reader.SCAN[:2])]
+    order = sorted(range(len(seen)), key=lambda i: 8 < meta["times"][i] < 13)
+    with ffmpeg.encoder(reader.SCAN[:2], os.path.join(folder, "sheet.mp4"), 0) as add:
+        for i in order:
+            add(seen[i])
+    scan.write_json(dict(meta, times=[meta["times"][i] for i in order]), os.path.join(folder, "info.json"))
+    again = scan.recognise(folder)
+    assert order != sorted(order) and all(again[x] == r[x] for x in ("fired", "cast", "reloads"))
 
 
 def test_how_many_were_alive_before_each_kill(tmp_path, place):

@@ -12,6 +12,7 @@
     "rest": 2,
     "clutch_join": 20,
     "min_skip": 6,
+    "calm": 3.5,
     "died": 3.5,
     "won": 4.0,
     "short_before": 3,
