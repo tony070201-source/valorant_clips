@@ -252,20 +252,20 @@ def options():
     return p.parse_args()
 
 
-def find(path, conf):
-    """返回 (录像文件夹, 改过名的, 没改过名的, 名字里有 skip_words 不剪的)"""
+def find(path, conf, scripted=()):
+    """返回 (录像文件夹, 改过名的, 没改过名的, 名字里有 skip_words 不剪的)。scripted 是 files.given()"""
     if not os.path.isfile(path):
         for m in conf["more_captures"]:
             if not os.path.isdir(m):
                 print("找不到 %s，这次先不管那里的录像。" % m)
-        return (path,) + files.collect([path] + conf["more_captures"], conf["skip_words"])
-    named = not files.UNNAMED.search(os.path.basename(path))
+        return (path,) + files.collect([path] + conf["more_captures"], conf["skip_words"], scripted)
+    named = not files.automatic(os.path.basename(path), scripted)
     return files.home_of(path, conf), [path] * named, [path] * (not named), []
 
 
 def everything(path, conf, opt, store):
     """从找录像到剪完。path 是录像文件夹，或者单独一个录像"""
-    base, named, unnamed, skipped = find(path, conf)
+    base, named, unnamed, skipped = find(path, conf, files.given(store))
     if not named and not unnamed:
         print("在 %s 里没找到 Valorant 录像。" % base)
         return

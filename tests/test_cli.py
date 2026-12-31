@@ -286,6 +286,40 @@ def test_recordings_in_several_folders(tmp_path, capsys):
     assert cli.find(os.path.join(b, other), files.DEFAULTS)[0] == b
 
 
+def test_a_name_from_a_script_is_not_ones_own(tmp_path):
+    """names.csv 里写着的是脚本起的名字：当没改过名的，不管在哪个文件夹里、大小写一不一样。自己又改过一次的不在里面，就是改过名的"""
+    a = recordings(tmp_path / "a", "Valorant 2026.01.01 jett 3k.mp4", "Valorant/Valorant 2026.01.02 jett 4k.mp4",
+                   "Valorant/Valorant 2026.01.02 jett lucky 4k.mp4")
+    assert files.given(str(tmp_path)) == set()                                                    # 还没有这个文件
+    (tmp_path / "names.csv").write_text("原来的名字,Valorant 2026.01.02 jett lucky 4k\n\n只有一格\n"        # 第一行是标题，不算
+                                        "VALORANT   2026-01-01 10-00-00,valorant 2026.01.01 JETT 3k\n"
+                                        "VALORANT   2026-01-02 10-00-00,Valorant 2026.01.02 jett 4k \n", encoding="utf-8-sig")
+    scripted = files.given(str(tmp_path))
+    _, named, unnamed, _ = cli.find(a, files.DEFAULTS, scripted)
+    assert names(named) == ["Valorant 2026.01.02 jett lucky 4k.mp4"]
+    assert names(unnamed) == ["Valorant 2026.01.02 jett 4k.mp4", "Valorant 2026.01.01 jett 3k.mp4"]
+    assert files.automatic("Valorant 2026.01.02 jett 4k", scripted)                               # 不带 .mp4 的，日期里的点不是扩展名
+    for path, own in ((named[0], True), (unnamed[1], False)):                                     # 单独剪一个也一样
+        assert cli.find(path, files.DEFAULTS, scripted)[1:3] == ([path] * own, [path] * (not own))
+
+
+def test_highlights_in_recordings_named_by_a_script(home, monkeypatch):
+    val, rows = home / "captures" / "Valorant", ["原来的名字,现在的名字"]
+    for old, new in (("VALORANT   2026-01-02 10-00-00", "Valorant 2026.01.02 jett 5k"),           # 写着 5 杀，其实是 3 杀
+                     ("Valorant 2026.01.03 - 10.00.00.01", "Valorant 2026.01.03 jett 1tap"),
+                     ("Valorant 2026.01.04 - 10.00.00.01", "Valorant 2026.01.04 jett")):
+        os.rename(val / (old + ".mp4"), val / (new + ".mp4"))
+        rows.append("%s,%s" % (old, new))
+    os.makedirs(home / "_scan")
+    (home / "_scan" / "names.csv").write_text("\n".join(rows), encoding="utf-8")
+    clips, _ = start(monkeypatch, home, "--named")
+    assert clips == ["Valorant 2026.01.01 jett 3k - highlight.mp4"]                               # 只有这一个是自己起的
+    clips, rows = start(monkeypatch, home, "--all")
+    assert clips[1:] == ["Valorant 2026.01.02 jett 5k - highlight.mp4", "Valorant 2026.01.03 jett 1tap - highlight.mp4"]
+    assert "名字写" not in rows["Valorant 2026.01.02 jett 5k"]["说明"]
+    assert rows["Valorant 2026.01.04 jett"]["结果"] == "没剪"                                       # 自己起的名字就会剪
+
+
 def test_leaves_out_what_the_settings_say(tmp_path):
     a = recordings(tmp_path / "a", "Valorant/Valorant 2026.01.02 - 10.00.00.01.mp4", "Valorant/2026.01.01 jett 3k.mp4",
                    "Valorant/Valorant 2026.01.03 - 10.00.00.01.mp4", "Valorant/2026.01.01 Teammate 4k.mp4")

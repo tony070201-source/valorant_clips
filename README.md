@@ -34,6 +34,8 @@ A recording like this is the last few minutes before I pressed save, so the reas
 
 In modes without rounds, such as deathmatch, several kills in a row are ordinary. Only the single moments count there, the rows from *Flick* on, and of those only the last one: it is why the recording was saved, and the ones before are there by chance. `leftovers` keeps them all. The same holds for a recording you renamed, unless its name says how many kills to look for. If it has no such moment at all, its last kills are cut, as in any other renamed recording.
 
+If a script has given many of your recordings a name, list them in `_scan/names.csv`: a heading, then a line for each with the old name and the new one. You did not choose these names, so the recordings are searched like those with an automatic name. Change such a name yourself, and the recording counts as renamed. The results in `_scan` have the names of the recordings; rename both, and nothing has to be read again. A clip that exists under the old name is not known under the new one, so rename it as well.
+
 File names help to check these rules too. Of the 31 recordings I had named `1tap`, 30 contain one by this rule, and the last one is a kill with the knife. The word `flick` is more a matter of taste: in the 33 recordings named that way the largest turn is anywhere between 2° and 74°, and half of them stay below 16°. The size is therefore a setting.
 
 Looking at the pictures of each kill, all 24 one taps drawn at random and 34 of the 35 large flicks were right. In the wrong one somebody ran past right in front of the camera, which looks like a turn.
@@ -240,6 +242,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
 - 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；写了两个数的（`4k+2k`）是两个回合，一个回合一个成品；没写几杀就剪最后有击杀的那一回合。
 - 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；残局都剪：一个人对着两个以上打死至少两个，或者一杀就赢下来；单独一杀的看甩枪、一枪爆头和难打的狙，只留 6 秒。
+- 用脚本给一批录像起了名字的，在 `_scan/names.csv` 里写清楚：第一行是标题，下面一行一个，原来的名字、现在的名字。这些名字不是你自己挑的，所以还是当没改过名的来挑高光；以后你自己又改了哪个，那个就算改过名的。`_scan` 里存着的结果和录像一个名字，一起改就不用再读一遍原片。
 - 录像存的是最后几分钟，真正要的多半在最后一回合。后面的回合里有可剪的，前面回合里单独的几下（甩枪、一枪爆头、狙这些）就不剪了；要整个剪的三杀以上和残局，在哪个回合都留。不同的回合分开存，一个回合一个成品，不接在一起。
 - 死斗这些没有回合的，只剪难的：甩枪、一枪爆头、扫射转移、一枪双杀、难打的狙，而且只要最后那一下，前面的是顺带录进来的。改过名的也一样，除非名字里写了几杀；一个难的都没有的，照旧剪最后那几杀。
 - 同一段连着存了好几遍的，只剪最新的一份。
