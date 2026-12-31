@@ -34,13 +34,40 @@ def test_names_that_look_alike():
         assert places.share([one] * 8 + [other] * 2) == places.share([other] * 8 + [one] * 2)
         return places.share([one] * 8 + [other] * 2)
     assert share(255, np.s_[12:16, 214:218]) == .8 and share(255, np.s_[12:15, 214:217]) == 1.0
-    assert share((0, 1)) == share((1, -1)) == 1.0 and share((0, 3)) == .8
+    assert share((0, 1)) == share((0, -1)) == share((1, 0)) == share((-1, 0)) == 1.0 and share((0, 3)) == .8
     assert share(255, np.s_[9:29, 226:250]) == share(255, np.s_[30:31, 100:140]) == 1.0          # 右边隔得远的、下面的小地图，都不是地名
     short = shown(fake.sign(1))
     short[:, 140:] = 120
     line = short.copy()
     line[20, 160:290] = 255                                               # 一条细线比地名还长，可是笔画没有它多
     assert np.array_equal(places.strokes(line), places.strokes(short))
+
+
+SMALL = dict(A="...##... ...##... ..####.. ..#..#.. .##..##. .##..##. .######. ##....## ##....## ##....##",
+             B="######.. ##..###. ##...##. ##..###. ######.. ##..###. ##...##. ##...##. ##..###. ######..",
+             C=".#####.. ###..##. ##...... ##...... ##...... ##...... ##...... ##...##. ###..##. .#####..",
+             o="........ ........ ........ ..####.. .##..##. .#....#. .#....#. .#....#. .##..##. ..####..",
+             y="........ ........ ........ .#....#. .#....#. .##..##. ..#..#.. ..#..#.. ..####.. ...##... ...#.... ..##.... .##.....")
+
+
+def small(name):
+    """小地图调得很小的时候写的地名：大写字母只有 10 行高"""
+    img = np.full((34, 300, 3), 120, np.uint8)
+    for i, letter in enumerate(name):
+        for y, row in enumerate(SMALL[letter].split()):
+            img[10 + y, [100 + 8 * i + x for x, c in enumerate(row) if c == "#"]] = 255
+    return places.strokes(img)
+
+
+def test_small_letters():
+    """字越小，只差一个字母的差得越少：比的时候看字有多大，y 伸到下面去的那几行不算。
+    斜着差一格的也不算重合，不然 A 的两条斜边和 B 差不多"""
+    a, b, c = (small(letter + "ooyo") for letter in "ABC")
+    assert places.tall(a) == places.tall(b) == places.tall(c) == 10 and np.ptp(np.flatnonzero(b.any(1))) + 1 == 13
+    assert places.share([a] * 8 + [b] * 2) == places.share([b] * 8 + [c] * 2) == .8
+    dirty = b.copy()
+    dirty[20:22, 150:153] = True                                          # 后面的画面有一点亮，字没有变
+    assert places.share([b] * 8 + [dirty] * 2) == 1.0
 
 
 def test_no_name_to_be_read():

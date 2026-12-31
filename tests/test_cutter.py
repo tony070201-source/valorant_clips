@@ -515,7 +515,9 @@ def test_the_second_of_the_next_round_may_take_longer():
         return cutter.segments([([20.0], True)], KEYS, 80.0, {20.85: until}, timing=dict(cutter.TIMING, **timing), talk=talk)[-1][1]
     assert stop((22.0, 28.0)) == 28.6 and stop((22.0, 27.8)) == 27.6 and stop((22.0, 26.9)) == 27.0
     assert stop((22.0, 28.6), until=27.8) == 28.8             # 5 秒到了还没说完，可是再一会就说完了
-    assert stop((22.0, 40.0)) == stop((22.0, 28.0), (28.3, 40.0)) == 25.5             # 那时还有人在说个不停的，照旧只等一半
+    assert stop((22.0, 40.0)) == 25.5                         # 说个不停的，照旧只等一半
+    assert stop((22.0, 28.0), (28.3, 40.0)) == 28.0           # 他说完了，别人又说个不停：停在他说完的时候，不能回头把他那句切断
+    assert stop((22.0, 28.0), (28.3, 28.9)) == 28.0 and stop((22.0, 27.0), (27.4, 27.9), until=26.5) == 27.9          # 5 秒以内说得完的照旧等
     assert stop((22.0, 28.0), talk=0) == 23.0
 
 
@@ -707,8 +709,8 @@ def test_coming_back_is_only_for_modes_with_rounds(place):
     """死斗里死了都会重生，跟大招没关系：照样从击杀以前 6 秒开始"""
     r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (30.0, 32.0)], changes=[], won=[], until=[], away=[], deaths=[22.0], held=[],
              fired=[], talk=[], loud=[], cast=[], reloads=[], keys=KEYS, dts=KEYS, damaged=[], holes=[], start=0.0, info=dict(end=80.0))
-    for won, start in ([], 16.0), (None, 24.0):
-        (c,), _, _, _ = highlights.plan(dict(r, won=won), True, place.conf)
+    for won, gun, start in ([], "vandal", 16.0), (None, "vandal", 24.0), ([], "", 24.0):          # 死后技能打死的，人还是死的
+        (c,), _, _, _ = highlights.plan(dict(r, won=won, kills=[dict(k, gun=gun) for k in r["kills"]]), True, place.conf)
         assert c.segs == [[start, 38.0]]
 
 

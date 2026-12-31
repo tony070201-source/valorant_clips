@@ -106,6 +106,9 @@ def test_a_name_not_seen_before_gets_a_number(place):
     with open(book, "w", encoding="utf-8-sig", newline="\r\n") as f:          # 用记事本改了名字，把说明删了
         f.write(text[len(folders.ABOUT):].replace("帐号 1", "mika").strip())
     assert where() == ["mika", "帐号 2", "mika", ""]
+    with open(book, "a", encoding="utf-8") as f:                              # 图案只剩一行了：不要，也不能出警告
+        f.write("\n\n[坏了]\n@\n")
+    assert [n for n, _ in folders.known(place.store)] == ["mika", "帐号 2"]
     one, two = text[len(folders.ABOUT):].strip().split("\n\n")
     with open(book, "w", encoding="utf-8") as f:                              # 改得乱一点：写了说明、空行里有空格、多了少了几行
         f.write("%s\n大号\n.\n \n%s\n小号" % (one.replace("[帐号 1]", "[mika] \n这个是"), "\n".join(two.split("\n")[:-1])))

@@ -15,7 +15,8 @@ SHORT, LONG = 10, 60        # 隔这么多秒以内的本来就连着，更久�
 WHITE, PALE = 190, 40       # 字是白的：最暗的颜色也有这么亮，三种颜色差得不到这么多
 FEW, MANY = 60, 950         # 白的不到这么多格，没有字；最长的地名也就 900 多格，更多的是闪光、白墙，看不清
 SPACE = 14                  # 一个地名里的字，中间隔得不到这么多列；隔得更远的不是地名
-OTHER = 10                  # 只有一张图上有的笔画到了这么多格，是两个地名。只差一个字母的（A Site 和 B Site）差 12 格以上
+OTHER = .75                 # 只有一张图上有的笔画，到了大写字母高度的这么多倍，是两个地名。看得清楚的图里，同一个地名最多 .64 倍，
+                            # 只差一个字母的（B Link 和 C Link）至少 .9 倍。不能只看有几格：小地图可以调小，字也跟着小
 
 
 def strokes(img):
@@ -29,16 +30,23 @@ def strokes(img):
     return ink if FEW <= ink.sum() <= MANY else None
 
 
+def tall(ink):
+    """第一个字母有几行高。地名都是大写字母开头的；后面的 g、y 会伸到下面去，不能算"""
+    columns = np.flatnonzero(ink.any(0))
+    first = np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1)[0]
+    return np.ptp(np.flatnonzero(ink[:, first].any(1))) + 1
+
+
 def share(names):
     """names 是每张图上的笔画，看不清的是 None。看得清的里面，最多有多少（0 到 1）写的是同一个地方；看得清的太少，是 0"""
     clear = [n for n in names if n is not None]
     if len(clear) < max(len(names) / 2, 5):
         return 0.0
     ink = np.array(clear)
-    near = np.any([np.roll(ink, (y, x), (1, 2)) for y in (-1, 0, 1) for x in (-1, 0, 1)], 0)               # 差一格的也算重合
+    near = np.any([np.roll(ink, move, (1, 2)) for move in ((0, 0), (0, 1), (0, -1), (1, 0), (-1, 0))], 0)   # 上下左右差一格的也算重合
     ink, near = (x.reshape(len(clear), -1).astype(np.float32) for x in (ink, near))
     alone = ink.sum(1)[:, None] - ink @ near.T
-    return float((alone + alone.T < OTHER).mean(1).max())
+    return float((alone + alone.T < OTHER * np.median([tall(n) for n in clear])).mean(1).max())
 
 
 def stayed(path, info, keys, a, b):
