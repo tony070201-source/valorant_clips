@@ -44,7 +44,7 @@ def played(*states, step=.5):
         for _ in range(int(seconds / step)):
             ts.append(len(ts) * step)
             shown.append(score.digits(bar(mine, theirs, cover=cover[0] if cover else None)))
-    return score.round_ends(np.array(ts), shown)
+    return score.round_ends(np.array(ts), shown, *score.both(shown))
 
 
 def test_when_a_round_ends_and_who_won():

@@ -57,6 +57,19 @@ def split_rounds(kills, changes):
     return sorted(groups, key=lambda g: g[0].time)
 
 
+def decided(last, rounds, seconds=15):
+    """最后一杀是哪一回合的。返回 (什么时候分出输赢, 画面到第几秒为止还是这一回合的)。分出输赢以后才打死的也算；
+    还要 seconds 秒以上才分出来的太久了，和没看到一样，是两个 inf。rounds 见 cutter.segments"""
+    return next(((c, until) for c, until in sorted(rounds.items()) if last < until + .5 and c <= last + seconds),
+                (float("inf"), float("inf")))
+
+
+def died(last, over, deaths, won):
+    """最后一杀以后，自己在这一回合里是什么时候死的，没死的是 None。over 见 decided，deaths、won 见 cutter.segments。
+    分出输赢以后才死的不算死了，不过他一死就输了的，看着可能是比分先变"""
+    return min((d for d in deaths if last - .5 < d < over + (0 if over in won else .5)), default=None)
+
+
 def count(group):
     """这一回合录到几杀，和游戏的算法一样"""
     return sum(not k.ult for k in group)

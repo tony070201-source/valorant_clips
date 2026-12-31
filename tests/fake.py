@@ -211,6 +211,20 @@ def digit(n):
     return np.dstack([np.full((32, 36, 3), 255.0), score.number(n) * 255])
 
 
+def timer(seconds):
+    """顶上中间的计时器，0:29 这样的，白色，周围是透明的，90 x 34 像素。数字和比分是一样的字，小一号"""
+    a = np.zeros((34, 90, 4))
+    a[..., :3] = 255
+    for c, middle in zip("%d%02d" % divmod(seconds, 60), (22, 48, 67)):
+        big = dict(SHAPES["score"])[c]
+        wide = round(big.shape[1] * 25 / big.shape[0])
+        small = big[np.linspace(0, big.shape[0] - 1, 25).round().astype(int)][:, np.linspace(0, big.shape[1] - 1, wide).round().astype(int)]
+        x = middle - wide // 2 - 2 * (c == "1")
+        a[2:27, x:x + wide, 3] = np.maximum(a[2:27, x:x + wide, 3], 255 * small)
+    a[11:15, 33:37, 3] = a[23:27, 33:37, 3] = 255
+    return a
+
+
 def speech(seconds, said, shots=()):
     """一段假声音（每秒 16000 个数）：一直有一点沙沙声；said 里的几段 [(从, 到)] 有人在说话：音调有高有低，
     一个字一个字地一响一轻；shots 是几声枪响，很响，可是没有音高"""
@@ -228,11 +242,12 @@ def speech(seconds, said, shots=()):
 
 
 def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16,
-              shots=(), alive=(), died=(), held=(), said=(), cast=(), busy=(), filled=(), **how):
-    """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分, 右边比分)]，右边不写就是 1；
+              shots=(), alive=(), died=(), held=(), said=(), cast=(), busy=(), filled=(), clock=(), moved=(), **how):
+    """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分, 右边比分)]，右边不写就是 1，None 就不画；
     shots: 什么时候开了一枪；alive: [(从几秒起, 自己这边几个活着, 对方几个)]；died: 自己什么时候死的；
     held: [(哪个大招, 从, 到)] 拿在手上；said: [(从, 到)] 有人在说话；cast: [(第几个技能, 什么时候放出去)]，有的话才画技能；
     busy: [(从, 到)] 枪收起来了，手上在忙别的；filled: 什么时候换了弹，写了的话每一枪也画备弹；
+    clock: [(从几秒起, 计时器从几往下数, 数几下)]；moved: 什么时候整个画面一下子换了地方；
     how: 用什么打的，见 feed_row"""
     work = os.path.dirname(path)
     args, chain, last, n = [], [], "base", 0
@@ -246,6 +261,12 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
         chain.append("[%s][%d:v]overlay=%d:%d:enable='between(t,%.3f,%.3f)'[o%d]" % (
             last, n + 1, x, y, t0, t1 - .001, n))
         last, n = "o%d" % n, n + 1
+    for t, later in list(zip(moved, list(moved[1:]) + [seconds + 1]))[::2]:         # 换到一个暗得多的地方，下一次再换回来
+        put(np.dstack([np.kron(np.random.default_rng(2).integers(10, 60, (54, 96, 1)) * np.ones(3), np.ones((20, 20, 1))),
+                       np.full((1080, 1920), 255)]), 0, 0, t, later)
+    for t, left, times in clock:
+        for i in range(times):
+            put(timer(left - i), 915, 32, t + i, t + i + 1)
     for i, (t, mine) in enumerate(events):       # 前面的消失以后，后面的往上顶
         begin = max(s for s, *_ in scores if s <= t)
         nth = sum(1 for u in kills if begin <= u <= t)
@@ -255,8 +276,9 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
             above = sum(1 for u, _ in events[:i] if u + SHOWN > a + 1e-6)
             put(row_img, 1900 - row_img.shape[1], 96 + 39 * above, a, b)
     for (t, *both), nxt in zip(scores, list(scores[1:]) + [(seconds + 1, 0)]):
-        put(digit(both[0]), 806, 36, t, nxt[0])
-        put(digit(both[1] if len(both) > 1 else 1), 1080, 36, t, nxt[0])
+        for x, points in (806, both[0]), (1080, both[1] if len(both) > 1 else 1):
+            if points is not None:
+                put(digit(points), x, 36, t, nxt[0])
     for (t, mine, theirs), nxt in zip(alive, list(alive[1:]) + [(seconds + 1,)]):
         put(heads(mine, theirs), 0, 0, t, nxt[0])
     marks = [0.0] + sorted([*shots, *filled]) + [seconds + 1]

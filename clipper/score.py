@@ -14,7 +14,8 @@ ROWS = 27                       # 数字那一块高 32、宽 36，最下面几�
 SURE, LEAD = .75, .03           # 多像才算，还要比第二像的数字像出多少（12 和 13 本来就很像）
 
 
-def _blur(a, r):
+def blur(a, r):
+    """每一格换成周围 (2r+1) x (2r+1) 格的平均"""
     k = 2 * r + 1
     c = np.cumsum(np.cumsum(np.pad(np.pad(a, r, mode="edge"), ((1, 0), (1, 0))), 0), 1)
     return (c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) / (k * k)
@@ -23,7 +24,7 @@ def _blur(a, r):
 def digits(img):
     """比分那一块（360 x 44）里，左右两个比分数字的白色笔画。左边是自己这一队"""
     low = img.min(-1).astype(np.float32)                 # 白色笔画在三个通道里都亮
-    hp = np.clip(low - _blur(low, 7), 0, None)[8:40]
+    hp = np.clip(low - blur(low, 7), 0, None)[8:40]
     return np.stack([hp[:, 26:62], hp[:, 300:336]])
 
 
@@ -98,11 +99,15 @@ def jumps(ts, shown):
     return out
 
 
-def round_ends(ts, shown):
-    """shown 是每个时间的 digits。返回 (每一回合结束的时刻, 其中自己赢的)。没有回合的模式，第二个是 None"""
+def both(shown):
+    """shown 是每个时间的 digits。返回每个时间自己、对方的比分"""
+    return [read([d[side] for d in shown]) for side in (0, 1)]
+
+
+def round_ends(ts, shown, mine, theirs):
+    """shown 是每个时间的 digits，mine、theirs 见 both。返回 (每一回合结束的时刻, 其中自己赢的)。没有回合的模式，第二个是 None"""
     if len(ts) < 10:
         return [], None
-    mine, theirs = (read([d[side] for d in shown]) for side in (0, 1))
     if np.mean([mine >= 0, theirs >= 0]) < .1:
         return jumps(ts, shown), None
     won = went_up(ts, mine)

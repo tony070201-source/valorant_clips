@@ -76,6 +76,23 @@ def test_the_sound_goes_down_and_comes_back(tmp_path, sounds, rate, channels, fi
     assert picture[0] == picture[1]
 
 
+@pytest.mark.parametrize("sounds, rate, channels, first", [(1, 48000, 2, 0), (2, 44100, 1, .3)])
+def test_the_sound_goes_down_at_the_very_end(tmp_path, sounds, rate, channels, first):
+    """整个成品的结尾：最后 0.4 秒弱到没有，再前面和原来一样。长度、画面、每一包的时间都不变"""
+    p = clip(str(tmp_path / "a.mp4"), sounds=sounds, rate=rate, channels=channels, first=first)
+    before, places, data = [sound(p, i) for i in range(sounds)], [listed(p, w) for w in ("v:0", "a:0")], content(p)
+    assert fade.soften(p, 6.0, .4)
+    early = 1024 / rate if first else 0
+    for i in range(sounds):
+        after = sound(p, i)
+        assert len(after) == len(before[i])
+        for at, want in (5.5, 1), (5.7, .75), (5.8, .5), (5.9, .25), (5.96, .1):
+            assert abs(loud(after, at + early, rate, channels) / loud(before[i], at + early, rate, channels) - want) < .1, at
+        assert np.array_equal(after[:int(5.5 * rate) * channels], before[i][:int(5.5 * rate) * channels])
+        assert np.abs(after[-int(.01 * rate) * channels:]).max() < .03 * np.abs(before[i]).max()
+    assert places == [listed(p, w) for w in ("v:0", "a:0")] and len(content(p)) == len(data)
+
+
 def test_padding_is_skipped_when_playing(tmp_path):
     """补到一样长的，听起来和没补的一样"""
     some = fade.packets(clip(str(tmp_path / "a.mp4"), 2), 0)[:20]
@@ -91,10 +108,10 @@ def test_padding_is_skipped_when_playing(tmp_path):
 
 
 def test_what_cannot_be_done_stays_as_it_is(tmp_path, monkeypatch):
-    """太靠近开头结尾、不是 AAC、没有声音、接口前面是静的、八个声道、码率降不下来、写出来不对、不知道是哪一包的：一个字节都不变"""
+    """太靠近开头、不是 AAC、没有声音、接口前面是静的、八个声道、码率降不下来、写出来不对、不知道是哪一包的：一个字节都不变"""
     p = clip(str(tmp_path / "a.mp4"))
     data = content(p)
-    assert not fade.soften(p, .2, .4) and not fade.soften(p, 5.95, .4) and content(p) == data
+    assert not fade.soften(p, .2, .4) and content(p) == data
     monkeypatch.setattr(fade, "KBPS", (512,))
     assert not fade.soften(p, 3.0, .4) and content(p) == data
     monkeypatch.undo()
@@ -124,18 +141,20 @@ def test_a_silent_track_needs_no_fade(tmp_path, mute):
 
 
 def test_which_joints_are_loud():
+    """两边随便哪边很响都算；最后一个是整个成品的结尾，只看停下来的那一边"""
     segs, quiet = [[10.0, 20.0], [40.0, 45.5], [80.0, 90.0]], [-30] * 1000
-    assert cutter.noisy(segs, quiet) == cutter.noisy(segs, []) == cutter.noisy([[0.0, 99.0]], [0] * 1000) == []
-    for i, want in (197, [10.0]), (199, [10.0]), (200, []), (196, []), (400, [10.0]), (402, [10.0]), (403, []), (399, []), (454, [15.5]), (800, [15.5]):
+    assert cutter.noisy(segs, quiet) == cutter.noisy(segs, []) == []
+    for i, want in [(197, [10.0]), (199, [10.0]), (200, []), (196, []), (400, [10.0]), (402, [10.0]), (403, []), (399, []), (454, [15.5]), (800, [15.5]),
+                    (897, [25.5]), (899, [25.5]), (896, []), (900, []), (99, [])]:
         assert cutter.noisy(segs, quiet[:i] + [cutter.LOUD + 1] + quiet[i + 1:]) == want, i
         assert cutter.noisy(segs, quiet[:i] + [cutter.LOUD] + quiet[i + 1:]) == []
-    assert cutter.noisy(segs, [0] * 1000) == [10.0, 15.5]
+    assert cutter.noisy(segs, [0] * 1000) == [10.0, 15.5, 25.5] and cutter.noisy([[0.0, 99.0]], [0] * 1000) == [99.0]
 
 
 @pytest.mark.parametrize("down", [.4, 0])
 def test_a_joint_where_it_never_gets_calm(tmp_path, place, down):
     """两杀中间一直有人在说话：接口的声音渐弱，别的都是原片里的；不要渐弱的，整条声音都是原片里的"""
-    p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 38, [8.0, 30.0], said=[(2.0, 37.0)])
+    p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 38, [8.0, 30.0], said=[(2.0, 35.0)])
     r, _ = scan.load(p, place.store, place.work)
     place.conf["timing"] = dict(fade=down, calm=0)
     (one,), _, _, _ = highlights.plan(r, True, place.conf)
@@ -154,8 +173,36 @@ def test_a_joint_where_it_never_gets_calm(tmp_path, place, down):
     assert loud(x, b - a + .03, 16000, 1) < .05 * np.sqrt(np.square(x).mean())
 
 
+def test_nothing_is_touched_when_no_fade_is_wanted(monkeypatch):
+    """不要渐弱的，根本不去碰声音：不是 AAC 的录像才不会说没能渐弱"""
+    asked = []
+    monkeypatch.setattr(fade, "soften", lambda *a: asked.append(a))
+    monkeypatch.setattr(highlights, "check", lambda *a: None)
+    r, segs = {"loud": [0.0] * 100, "info": {}}, [[1.0, 3.0], [5.0, 8.0]]
+    assert highlights.polish("a", "", r, segs, 0) == 0 and asked == []
+    assert highlights.polish("a", "", r, segs, .3) == 2 and asked == [("a", 2.0, .3), ("a", 5.0, .3)]
+
+
 def test_says_so_when_it_could_not_be_faded(tmp_path, place, monkeypatch):
     p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 38, [8.0, 30.0], said=[(2.0, 37.0)])
     place.conf["timing"] = dict(calm=0)
     monkeypatch.setattr(fade, "KBPS", ())
     assert highlights.do_one(p, True, place.job).note.endswith("；接口的声音没能渐弱")
+
+
+def test_a_clip_that_stops_while_it_is_loud(tmp_path, place):
+    """说个不停的，等了 10 秒还是要停：声音在最后弱下去，别的都是原片里的"""
+    p = fake.recording(str(tmp_path / "Valorant 2026.01.07 jett 2k.mp4"), 30, [8.0, 9.0], said=[(2.0, 29.0)])
+    r, _ = scan.load(p, place.store, place.work)
+    (one,), _, _, _ = highlights.plan(r, True, place.conf)
+    (a, b), = one.segs
+    last = max(k.time for s in one.found for k in s.kills)
+    assert abs(b - last - 16) < .01 and cutter.noisy(one.segs, r["loud"]) == [b - a]          # 最后一杀以后 6 秒，再等 10 秒
+    done = highlights.do_one(p, True, place.job)
+    assert done.state == "剪好" and "渐弱" not in done.note
+    made = os.path.join(place.out, highlights.finished(r["name"], place.out)[0])
+    theirs = {x[7:] for x in fade.packets(p, 0)}
+    other = [t for (_, t, _), x in zip(listed(made, "a:0"), fade.packets(made, 0)) if x[7:] not in theirs]
+    assert 5 < len(other) < 12 and b - a - .6 < other[0]
+    x = sound(made)
+    assert np.sqrt(np.square(x[-800:]).mean()) < .1 * np.sqrt(np.square(x).mean())

@@ -21,13 +21,13 @@ from collections import deque
 
 import numpy as np
 
-from . import ability, alive, enemy, files, moves, reader, voice
+from . import ability, alive, clock, enemy, files, moves, reader, voice
 from .ffmpeg import encoder, pictures, run
 from .killfeed import Kill, deaths, find_fall, find_rows, follow
-from .score import digits, round_ends
+from .score import both, digits, round_ends
 
 VERSION = 3               # 存的东西变了就加一
-RECOGNISER = 10           # 识别办法变了就加一，旧结果会自动重做
+RECOGNISER = 11           # 识别办法变了就加一，旧结果会自动重做
 MAX_MINUTES = 90          # 比这更长的不剪，多半不是一场比赛
 BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
 
@@ -121,12 +121,24 @@ def trusted(meta):
         start = max(start, float(keys[i]))
 
 
+def rounds(ts, score, timer, full):
+    """每一回合什么时候分出输赢、其中哪些是自己赢的、画面到第几秒为止还是这一回合的，还有切出去看别的了的几段。
+    没有回合的模式，第二个是 None，后面都是空的"""
+    mine, theirs = both(score)
+    ends, won = round_ends(ts, score, mine, theirs)
+    if won is None:
+        return ends, None, [], []
+    left = clock.read(timer)
+    seen, away = clock.aftermath(ts, ends, left, *clock.changes(full), (mine >= 0) & (theirs >= 0) | (left >= 0), np.maximum(mine, theirs))
+    return [c for c, _ in seen], [c for end, (c, _) in zip(ends, seen) if end in won], [u for _, u in seen], away
+
+
 def recognise(folder):
     """从扫描存下来的小图里，认出自己的每次击杀、是怎么打的、每一回合什么时候结束、谁赢的、自己什么时候死、
     大招什么时候在手上、什么时候在开枪、什么时候在放技能和换弹"""
     with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
         meta = json.load(f)
-    start, times, rows, falls, held, left, spare, bars, hand, score = trusted(meta), meta["times"], [], [], [], [], [], [], [], []
+    start, times, rows, falls, held, left, spare, bars, hand, score, timer, full = trusted(meta), meta["times"], *([] for _ in range(10))
     for img in pictures(os.path.join(folder, "sheet.mp4"), reader.SCAN[:2]):
         bad = reader.broken(reader.part(img, reader.SCAN, "full"))
         rows.append([] if bad else find_rows(reader.part(img, reader.SCAN, "feed")))
@@ -137,12 +149,14 @@ def recognise(folder):
         bars.append([None] * 4 if bad else ability.charges(reader.part(img, reader.SCAN, "full")))
         hand.append("" if bad or left[-1] is not None else ability.hands(reader.part(img, reader.SCAN, "full")))
         score.append(digits(reader.part(img, reader.SCAN, "score")))
+        timer.append(clock.strokes(reader.part(img, reader.SCAN, "score")))
+        full.append(clock.tiny(reader.part(img, reader.SCAN, "full")))
     if len(rows) != len(times):
         raise RuntimeError("存下来的小图不完整：应该有 %d 张，读出来 %d 张" % (len(times), len(rows)))
     order = [i for i in np.argsort(times, kind="stable") if times[i] >= start - .01]
     ts = np.array([times[i] for i in order])
     kills = follow(ts, [rows[i] for i in order])
-    changes, won = round_ends(ts, [score[i] for i in order])
+    changes, won, until, away = rounds(ts, *([x[i] for i in order] for x in (score, timer, full)))
     for c in meta["clips"]:
         mine = [k for k in kills if not k.early and c["n"] > 30 and c["a"] <= k.t <= c["b"] + .12]
         recent = deque(maxlen=int(60 * (BEFORE + AFTER)))    # 几杀连着时一段会很长，只留最近两秒多
@@ -158,7 +172,8 @@ def recognise(folder):
     return dict(recogniser=RECOGNISER, name=meta["name"], size=meta["size"], info=meta["info"],
                 start=round(start, 3), holes=meta["holes"], damaged=meta.get("damaged") or [],
                 keys=meta["keys"], dts=meta["dts"], changes=[round(c, 2) for c in changes],
-                won=None if won is None else [round(c, 2) for c in won],
+                won=None if won is None else [round(c, 2) for c in won], until=[round(u, 2) for u in until],
+                away=[[round(a, 2), round(b, 2)] for a, b in away],
                 deaths=[round(t, 2) for t in deaths(ts, [falls[i] for i in order])],
                 held=ability.stretches(ts, [held[i] for i in order]),
                 fired=[[round(float(a), 2), round(float(b), 2)] for a, b in sorted(fired)],
@@ -262,7 +277,7 @@ def load(path, store, work, keep=False):
             if keep or have:                                 # 本来就留着小图的，换成新的
                 save(packed, lambda dst: zip_up(tmp, dst))
             r = recognise(tmp)
-        r["loud"], r["talk"] = voice.listen(path)
+        r["loud"], r["talk"] = voice.listen(path, r["until"])
         save(saved, lambda dst: write_json(r, dst))
         return r, did
     finally:

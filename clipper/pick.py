@@ -8,12 +8,14 @@
 录像存的多半是最后两分半，真正要的在最后，前面的回合是顺带录进来的：后面的回合里有可剪的，
 前面的就只留整个回合都要的那几种（4 杀以上、有亮点的 3 杀、残局），单独的几下不要。
 一个回合一个成品，不同的回合不接在一起。
+死斗这些没有回合的，几杀连着打很平常，只要单独的几下，放在一个成品里。改过名的也一样，除非名字里写了几杀；
+一下都没有的，照旧剪最后那几杀。
 标准都可以在 local_config.json 里改，见 files.DEFAULTS。
 """
 from collections import namedtuple
 
 from .enemy import SNIPERS
-from .rounds import apart, choose, count, hint, split_rounds
+from .rounds import apart, choose, count, decided, died, hint, split_rounds
 
 MANY = 3                         # 一回合几杀以上算高光
 QUICK = (2, 2.0), (3, 10.0)      # 几杀在几秒之内，算连续击杀
@@ -101,10 +103,9 @@ def alone(k):
 
 def clutch(kills, changes, won):
     """这一回合是不是残局：一个人对着两个以上，打死了至少两个，赢没赢都算；只打死一个的，要赢下来才算。
-    changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None，都不算。
-    返回一打几，比如 "1v2"，不是残局就是空的。"""
+    changes 是每一回合结束的时刻，won 是其中自己赢的。返回一打几，比如 "1v2"，不是残局就是空的。"""
     mine = [k for k in kills if alone(k)]
-    if not mine or won is None:
+    if not mine:
         return ""
     against = max(mine[0].alive[1], 1)
     over = [c for c in changes if mine[0].time - 3 < c <= mine[-1].time + 45]          # 包炸要等 45 秒
@@ -127,19 +128,21 @@ def uses(held, kills, stops, timing):
     return out
 
 
-def whole(s, held, timing, changes=(), deaths=()):
-    """这一处里从头到尾不能剪断的几段 [(从, 到)]，剪的时候头尾还会各多留一秒：
+def whole(s, held, timing, rounds={}, deaths=(), won=()):
+    """这一处里从头到尾不能剪断的几段 [(从, 到)]，剪的时候头尾还会各多留一秒，不过不进下一回合：
     残局里两杀隔得不太久的，最后一杀过后不太久就分出输赢的；用大招打死的，整个大招都留着，只有一杀的除外。
-    held 见 ability.stretches，timing 见 cutter.TIMING，changes、deaths 见 cutter.segments。"""
-    out, seconds, last, died = [], timing["clutch_join"], s.kills[-1], timing["died"] - 1
+    held 见 ability.stretches，timing 见 cutter.TIMING，rounds、deaths、won 见 cutter.segments。"""
+    out, seconds, last, stay = [], timing["clutch_join"], s.kills[-1].time, timing["died"] - 1
     if not s.short:
         out += [(a.time, b.time) for a, b in zip(s.kills, s.kills[1:]) if alone(b) and b.time - a.time <= seconds]
-    if not s.short and alone(last):                           # 自己也死了、分出输赢了，先到哪个算哪个；打死他以前就有了的，不等
-        ends = sorted([(c, c + 2.5) for c in changes if c > last.time - 3] + [(d, d + died) for d in deaths if d > last.time - .5])
-        out += [(last.time, y) for t, y in ends[:1] if last.time < t <= last.time + seconds]
-    for name, x, y in uses(held, s.kills, [*changes, *deaths], timing) if len(s.kills) > 1 else ():
+    if not s.short and alone(s.kills[-1]):                    # 自己也死了、分出输赢了，先到哪个算哪个；打死他以前就有了的，不等
+        over, until = decided(last, rounds, seconds)
+        dead = died(last, over, deaths, won)
+        t, y = (over, until) if dead is None else (dead, dead + stay)
+        out += [(last, y)] if last < t <= last + seconds else []
+    for name, x, y in uses(held, s.kills, [*rounds, *deaths], timing) if len(s.kills) > 1 else ():
         if any(k.gun == name and x - 1 < k.time < y + 1 for k in s.kills):               # 拿着它死的，留到死后几秒
-            out.append((x, min([d + died for d in deaths if x < d < y + 2] or [y])))
+            out.append((x, min([d + stay for d in deaths if x < d < y + 2] or [y])))
     return out
 
 
@@ -153,42 +156,55 @@ def special(kills, conf):
 
 
 # ---------------------------------------------------------------- 一个录像
+def few(kills, conf):
+    """单独的几下：一枪双杀、扫射转移，剩下的一杀一杀看"""
+    found, used = [], []
+    for a, b in zip(kills, kills[1:]):
+        kind = "collateral" if collateral(a, b) else "transfer" if transfer(a, b) else ""
+        if kind:
+            found.append(Scene(kind, [a, b], True))
+            used += [a, b]
+    return found + [Scene(single(k, conf), [k], True) for k in kills if k not in used and single(k, conf)]
+
+
 def scenes(name, named, kills, changes, conf, won=(), damaged=()):
     """返回 [[Scene]]：一个回合一组，放进同一个成品，都按时间排好。
-    changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None，那就全在一组；
+    changes 是每一回合结束的时刻，won 是其中自己赢的，没有回合的模式是 None；
     damaged 是画面坏掉的几段，击杀全在里面的剪不了，不算。"""
     kills = [k for k in kills if not k.early]                 # 录像开头就在的，击杀本身没录到
     groups = split_rounds(kills, changes)
+
+    def there(found):
+        """剪得了的，按时间排好"""
+        found = [s for s in found if not all(any(x < k.time < y for x, y in damaged) for k in s.kills)]
+        return sorted(found, key=lambda s: s.kills[0].time)
+    if won is None and not (named and hint(name)):
+        hard = there(few(kills, conf))
+        if hard or not named:
+            return [hard] if hard else []
     if named:
         best = choose(groups, hint(name))
         return [[Scene("%dk" % count(best), best, len(best) == 1)]] if best else []
     out = []                                                  # 有可剪的回合：(击杀, 要剪的几处, 是不是再靠前也要留)
     for g in groups:
-        duel, found, used = clutch(g, changes, won), [], []
+        duel = clutch(g, changes, won)
         if count(g) > MANY or count(g) == MANY and (conf["plain_3k"] or duel or special(g, conf)):
             found = [Scene("%dk" % count(g), g, False)]
         elif duel:
             found = [Scene(duel, g, len(g) == 1)]
         else:
-            for a, b in zip(g, g[1:]):
-                kind = "collateral" if collateral(a, b) else "transfer" if transfer(a, b) else ""
-                if kind:
-                    found.append(Scene(kind, [a, b], True))
-                    used += [a, b]
-            found += [Scene(single(k, conf), [k], True) for k in g if k not in used and single(k, conf)]
-        found = [s for s in found if not all(any(x < k.time < y for x, y in damaged) for k in s.kills)]
-        if found:
-            out.append((g, found, count(g) >= MANY or bool(duel)))
-    every = conf["leftovers"] or won is None
+            found = few(g, conf)
+        if there(found):
+            out.append((g, there(found), count(g) >= MANY or bool(duel)))
     out = [(g, found) for i, (g, found, big) in enumerate(out)
-           if every or big or not any(apart(g[-1], later[0], changes) for later, _, _ in out[i + 1:])]
+           if conf["leftovers"] or big or not any(apart(g[-1], later[0], changes) for later, _, _ in out[i + 1:])]
     clips = []
     for i, (g, found) in enumerate(out):
-        if i and (won is None or not apart(out[i - 1][0][-1], g[0], changes)):        # 中间没看到一回合结束的，放在一起
+        if i and not apart(out[i - 1][0][-1], g[0], changes):                         # 中间没看到一回合结束的，放在一起
             clips[-1] += found
         else:
             clips.append(found)
-    return [sorted(c, key=lambda s: s.kills[0].time) for c in clips]
+    return [there(c) for c in clips]
 
 
 def label(found):

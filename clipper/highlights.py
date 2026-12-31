@@ -55,7 +55,7 @@ def check(clip, path, info, segs):
 
 
 def polish(clip, path, r, segs, down):
-    """拼好、还没正式放过去的成品：还是很响的接口，声音弱下去再起来，然后检查。返回有几处没能渐弱"""
+    """拼好、还没正式放过去的成品：还是很响的接口和结尾，声音用 down 秒弱下去（0 就不要渐弱），然后检查。返回有几处没能渐弱"""
     hard = [at for at in cutter.noisy(segs, r["loud"]) if down and not fade.soften(clip, at, down)]
     check(clip, path, r["info"], segs)
     return len(hard)
@@ -66,11 +66,14 @@ def plan(r, named, conf):
     timing, keys, dts = dict(cutter.TIMING, **conf["timing"]), r["keys"], r["dts"]
     if len(keys) > 3 and dts[0] < 0:            # 开头那一帧解码时间为负，拼接时会错位，跳过
         keys, dts = keys[1:], dts[1:]
-    damaged = [tuple(x) for x in r["damaged"]] + ([(-1e9, r["start"])] if r["start"] > .5 else [])
+    if r["away"]:                               # 切出去看别的了，和坏画面一样绕开，也不在里面下刀
+        keys, dts = zip(*[(k, d) for k, d in zip(keys, dts) if not any(x < k < y for x, y in r["away"])] or [(), ()])
+    damaged = [tuple(x) for x in r["damaged"] + r["away"]] + ([(-1e9, r["start"])] if r["start"] > .5 else [])
     found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf, r["won"], damaged)
+    rounds = dict(zip(r["changes"], r["until"]))                # 没有回合的模式是空的
     clips = [Clip(one, cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
-        s, r["held"], timing, r["changes"], r["deaths"])) for s in one],
-        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"], r["won"] or (), r["fired"], r["talk"],
+        s, r["held"], timing, rounds, r["deaths"], r["won"] or ())) for s in one],
+        keys, r["info"]["end"], rounds, damaged, timing, r["deaths"], r["won"] or (), r["fired"], r["talk"],
         r["loud"], ability.busy(r["cast"], r["held"]), r["reloads"])) for one in found]
     clips = [c for c in clips if c.segs]
     return clips, "" if clips else why_not(r, found), keys, dts
