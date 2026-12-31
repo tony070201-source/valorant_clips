@@ -55,10 +55,10 @@ def exe():
     return _exe
 
 
-def run(args, binary=False, timeout=1800):
-    """跑完再返回 (返回码, 标准输出, 日志)"""
+def run(args, binary=False, timeout=1800, data=None):
+    """跑完再返回 (返回码, 标准输出, 日志)。data 是从标准输入喂给它的"""
     p = subprocess.run([exe(), "-hide_banner", "-nostdin"] + args, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, creationflags=FLAGS, timeout=timeout)
+                       stderr=subprocess.PIPE, creationflags=FLAGS, timeout=timeout, input=data)
     err = p.stderr.decode("utf-8", "replace")
     return p.returncode, (p.stdout if binary else p.stdout.decode("utf-8", "replace")), err
 

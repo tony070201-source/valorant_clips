@@ -161,14 +161,18 @@ def test_notices_when_a_piece_lost_its_end(scattered, place, monkeypatch):
         highlights.check(dst, scattered, r["info"], segs)
 
 
-def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path):
-    """原片里本来就缺了几张画面，不是剪坏的"""
+@pytest.mark.parametrize("way, first", [
+    (["-c", "copy", "-bsf:v", "noise=amount=0:drop='between(pts*tb,6.3,6.7)'"], 0),
+    (["-vf", "select='not(between(t,6.3,6.7))'", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "ultrafast", "-bf", "2", "-g", "4", "-c:a", "copy"], .1),
+])
+def test_a_recording_that_stutters_by_itself_is_fine(match, place, tmp_path, way, first):
+    """原片里本来就缺了几张画面，不是剪坏的。有 B 帧的，剪出来的画面不是从 0 秒开始，也不会算错"""
     p = str(tmp_path / "Valorant 2026.01.05 jett 3k.mp4")
-    fake._ff(["-i", match, "-c", "copy", "-bsf:v", "noise=amount=0:drop='between(pts*tb,6.3,6.7)'", p])
+    fake._ff(["-i", match] + way + [p])
     r, _ = place.examine(p)
     dst = os.path.join(place.out, "x.mp4")
     cutter.cut(p, [[2.0, 9.0]], dst, r["keys"], r["dts"], place.work)
-    assert np.diff(times(dst, "v:0")).max() > .3
+    assert np.diff(times(dst, "v:0")).max() > .3 and first <= reader.begins(dst) < first + .1
     highlights.check(dst, p, r["info"], [[2.0, 9.0]])
 
 
@@ -216,18 +220,19 @@ def test_other_rules_do_not_care_about_the_shots():
     assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, fired=fired) == [[14.0, 22.0], [48.0, 56.0]]
     assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, (), [(21.0, 24.0)], fired=fired) == [[14.0, 21.0], [48.0, 56.0]]
     assert cutter.segments([([20.0, 50.0], False)], KEYS, 80.0, fired=[(5.0, 70.0)]) == [[14.0, 56.0]]       # 从头打到尾
-    assert cutter.segments([([20.0, 28.0], False)], KEYS, 80.0, (), [(22.0, 24.0)], fired=[(20.0, 20.0), (28.0, 28.0)]) \
-        == [[14.0, 22.0], [24.0, 34.0]]                       # 隔不到 10 秒的，中间只少了坏画面
+    assert cutter.segments([([20.0, 28.0], False)], KEYS, 80.0, (), [(23.0, 24.0)], fired=[(20.0, 20.0), (28.0, 28.0)]) \
+        == [[14.0, 23.0], [24.0, 34.0]]                       # 隔不到 10 秒的，中间只少了坏画面
 
 
-def calm(*noisy, cast=(), level=-5, fired=((20.0, 20.0), (50.0, 50.0)), kills=(20.0, 50.0), scenes=None, keys=KEYS, damaged=(),
-         deaths=(), **timing):
-    """两杀隔 30 秒，本来留 [14, 22] 和 [48, 56]。noisy: 这几段里有声音，level 分贝，别的时候很静；cast: 在放技能的几段"""
+def calm(*noisy, cast=(), talk=(), reloads=(), level=-5, fired=((20.0, 20.0), (50.0, 50.0)), kills=(20.0, 50.0), scenes=None,
+         keys=KEYS, damaged=(), deaths=(), **timing):
+    """两杀隔 30 秒，本来留 [14, 22] 和 [48, 56]。noisy: 这几段里有声音，level 分贝，别的时候很静；
+    cast、talk、reloads: 在放技能、有人在说话、在换弹的几段"""
     loud = [-40] * 800
     for a, b in noisy:
         loud[int(round(a * 10)):int(round(b * 10))] = [level] * int(round((b - a) * 10))
     return cutter.segments(scenes or [(list(kills), False)], keys, 80.0, (), damaged, dict(cutter.TIMING, **timing), deaths,
-                           fired=fired, loud=loud, cast=cast)
+                           fired=fired, talk=talk, loud=loud, cast=cast, reloads=reloads)
 
 
 @pytest.mark.parametrize("noisy, cast, stop, go", [
@@ -245,8 +250,9 @@ def calm(*noisy, cast=(), level=-5, fired=((20.0, 20.0), (50.0, 50.0)), kills=(2
     ([], [(21.75, 23.25)], 21.75, 48.0), ([], [(46.0, 48.25)], 22.0, 48.25),      # 离哪头近就剪在哪头
 ])
 def test_cuts_where_it_is_calm(noisy, cast, stop, go):
-    """中间剪掉的，两头挪到没有声音、也没在放技能的时候；成品从哪里开始、到哪里结束不变"""
-    assert calm(*noisy, cast=cast) == [[14.0, stop], [go, 56.0]]
+    """中间剪掉的，两头挪到没有声音、也没在放技能的时候；成品从哪里开始、到哪里结束不变。
+    有人说得很轻、听着不响的，也等他说完，和放技能一样"""
+    assert calm(*noisy, cast=cast) == calm(*noisy, talk=cast) == [[14.0, stop], [go, 56.0]]
     assert calm(*noisy, cast=cast, calm=0) == [[14.0, 22.0], [48.0, 56.0]]
 
 
@@ -257,10 +263,16 @@ def test_waiting_must_be_worth_it():
     assert calm((20.0, 22.7), level=-18) == [[14.0, 23.0], [48.0, 56.0]]
 
 
-def test_an_ability_counts_as_much_as_twenty_decibels():
-    """技能放到一半又有声音的，两样放在一起比"""
+def test_halfway_counts_as_much_as_thirty_decibels():
+    """技能放到一半、话说到一半又有声音的，几样放在一起比。换弹没那么要紧：等一下就好的才等"""
     assert calm((20.0, 21.7), (24.0, 26.0), level=-12, cast=[(21.2, 24.0)]) == [[14.0, 24.0], [48.0, 56.0]]
     assert calm((20.0, 21.5), (22.7, 26.0), level=-10, cast=[(21.0, 25.6)]) == [[14.0, 22.0], [48.0, 56.0]]
+    for more in dict(cast=[(21.0, 25.25)]), dict(talk=[(21.0, 25.25)]):
+        assert calm((24.0, 26.0), level=-2, **more) == [[14.0, 25.25], [48.0, 56.0]]        # 多看 3.25 秒，还响 20 分贝，也比断在半路好
+        assert calm((24.0, 26.0), level=-1, **more) == [[14.0, 22.0], [48.0, 56.0]]
+    assert calm(reloads=[(21.0, 25.25)]) == [[14.0, 25.25], [48.0, 56.0]] and calm(reloads=[(21.0, 25.5)]) == [[14.0, 22.0], [48.0, 56.0]]
+    assert calm(cast=[(21.0, 25.5)], talk=[(21.0, 24.0)]) == [[14.0, 25.5], [48.0, 56.0]]
+    assert calm(talk=[(21.0, 24.0), (24.4, 30.0)], reloads=[(23.0, 26.0)]) == [[14.0, 24.0], [48.0, 56.0]]        # 两句话中间，正好在换弹
 
 
 def test_every_cut_of_a_clip_is_calm():

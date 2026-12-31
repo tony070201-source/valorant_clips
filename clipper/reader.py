@@ -87,6 +87,11 @@ def packets(path, opt, extra=(), which="v:0"):
     return rows
 
 
+def begins(path):
+    """画面从第几秒开始。有 B 帧的录像，剪出来的成品不是从 0 开始，差百分之几秒"""
+    return min((p for _, _, p, _ in packets(path, ["-t", "1"])), default=0.0)
+
+
 def probe(path):
     _, _, err = run(["-i", path])
     v = re.search(r"Stream #0:\d+.*?Video: (\w+).*", err)
