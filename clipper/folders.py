@@ -66,9 +66,10 @@ def picture(r):
 
 
 def known(store):
-    """见过的名字：[(文件夹的名字, 图案)]"""
+    """见过的名字：[(文件夹的名字, 图案)]。图案改坏了、上面已经没有字的不要"""
     path = os.path.join(store, "accounts.txt")
-    return [(name, whole(a)) for name, a in shapes.read(path)] if os.path.exists(path) else []
+    names = [(name, whole(a)) for name, a in shapes.read(path)] if os.path.exists(path) else []
+    return [(name, a) for name, a in names if ends(a) > SKIP]
 
 
 def whose(r, names, accounts):
