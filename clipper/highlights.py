@@ -62,6 +62,8 @@ def why_not(r, found):
     """为什么没剪"""
     if not r["kills"]:
         return "没认出你自己的击杀（回放里的提示没有黄边，认不出来）" + unread(r)
+    if all(k["early"] for k in r["kills"]):
+        return "录像一开始就有击杀提示，击杀本身没录到" + unread(r)
     if not found:
         return "有 %d 次击杀，没有算得上高光的" % len(r["kills"]) + unread(r)
     return "击杀都在原片坏掉的那一段里" + unread(r)

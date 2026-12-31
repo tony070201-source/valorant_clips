@@ -2,7 +2,7 @@
 """
 Valorant 击杀高光自动剪辑（无损，不重新编码）
 
-    python valorant_highlights.py [录像文件夹] [--named | --all | --scan]
+    python valorant_highlights.py --help
 
 做法：每个录像读一遍 -> 认右上角击杀提示里带黄边的“自己的击杀” -> 按回合分组
      -> 挑高光 -> 去掉中间没动静的部分 -> 原画质拼成一个视频

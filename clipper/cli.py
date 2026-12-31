@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""命令行：python valorant_highlights.py [录像文件夹] [--named | --all | --scan]
+"""命令行：python valorant_highlights.py [录像文件夹或者一个录像] [--named | --all | --scan] [--dry-run]
 
 分三步：认出每个录像里的击杀（认过的存着，不用再读原片）-> 算好要剪多少、放不放得下 -> 剪。
 每一步都是几个进程一起干，显卡和 CPU 一起用。
 """
+import argparse
 import csv
 import os
 import shutil
 import signal
-import sys
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
@@ -129,21 +129,34 @@ def look_at_all(todo, job, say, keep=False):
     return out
 
 
-def cut_all(todo, job, say, looks):
+def write_plan(path, looks):
+    """--dry-run：打算剪什么，写成一张表"""
+    rows = [[name, r.kinds, "%.0f" % r.seconds, "%.2f" % r.gb, r.why] if isinstance(r, highlights.Look) else
+            [name, "", 0, 0, "出错：" + r] for name, r in sorted(looks.items())]
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        csv.writer(f).writerows([["录像", "高光", "秒", "GB", "不剪的原因"]] + rows)
+
+
+def cut_all(todo, job, say, looks, only_plan=False):
     """第二、三步：算一算有多大，然后剪。返回 (各种结果有几个, 新成品多少 GB)"""
+    todo = [(p, named) for p, named in todo if getattr(looks[scan.stem(p)], "seconds", 0)]
+    want = [looks[scan.stem(p)] for p, _ in todo]
+    free = shutil.disk_usage(job.work).free / 1e9
+    say("第 2 步：要剪 %d 个，一共 %.0f 分钟，大约 %.0f GB。磁盘还剩 %.0f GB" % (
+        len(todo), sum(x.seconds for x in want) / 60, sum(x.gb for x in want), free))
+    if only_plan:
+        path = os.path.join(job.store, "plan.csv")
+        write_plan(path, looks)
+        return "只算了算，没有剪。清单在 %s" % path, 0.0
+    if sum(x.gb for x in want) > free - RESERVE_GB:
+        say("  放不下全部。会先剪改过名的，剪到磁盘只剩 %d GB 就停；腾出地方再双击会接着剪" % RESERVE_GB)
+
     report = Report(os.path.join(job.check, "report.csv"))
     for name, r in looks.items():
         if isinstance(r, Failed):
             report.put(name, Result("出错", note=r))
         elif r.why:
             report.put(name, Result("没剪", note=r.why))
-    todo = [(p, named) for p, named in todo if getattr(looks[scan.stem(p)], "seconds", 0)]
-    want = [looks[scan.stem(p)] for p, _ in todo]
-    free = shutil.disk_usage(job.work).free / 1e9
-    say("第 2 步：要剪 %d 个，一共 %.0f 分钟，大约 %.0f GB。磁盘还剩 %.0f GB" % (
-        len(todo), sum(x.seconds for x in want) / 60, sum(x.gb for x in want), free))
-    if sum(x.gb for x in want) > free - RESERVE_GB:
-        say("  放不下全部。会先剪改过名的，剪到磁盘只剩 %d GB 就停；腾出地方再双击会接着剪" % RESERVE_GB)
 
     def full():
         return shutil.disk_usage(job.work).free < RESERVE_GB * 1e9
@@ -197,30 +210,51 @@ def stay_awake():
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
 
 
-def everything(base, conf, flags, store):
-    """从找录像到剪完"""
-    named, unnamed, friends = files.collect(base, conf["skip_words"])
+def options():
+    p = argparse.ArgumentParser(description="从 Valorant 录像里剪出击杀高光。原画质，原片不会改动。不写选项就在窗口里问。")
+    p.add_argument("path", nargs="?", help="录像文件夹，或者单独一个录像；不写就用 local_config.json 里的 captures")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--named", action="store_true", help="只剪改过名的")
+    which.add_argument("--all", action="store_true", help="没改过名的也挑高光来剪")
+    which.add_argument("--scan", action="store_true", help="不剪，只把识别要用的小图存下来")
+    p.add_argument("--dry-run", action="store_true", help="不剪，只列出会剪什么、有多大")
+    return p.parse_args()
+
+
+def find(path, conf):
+    """返回 (录像文件夹, 改过名的, 没改过名的, 朋友的)"""
+    if not os.path.isfile(path):
+        return (path,) + files.collect(path, conf["skip_words"])
+    named = not files.UNNAMED.search(os.path.basename(path))
+    return files.home_of(path), [path] * named, [path] * (not named), []
+
+
+def everything(path, conf, opt, store):
+    """从找录像到剪完。path 是录像文件夹，或者单独一个录像"""
+    base, named, unnamed, friends = find(path, conf)
     if not named and not unnamed:
         print("在 %s 里没找到 Valorant 录像。" % base)
         return
-    only_scan = "--scan" in flags
-    both = only_scan or "--all" in flags or ("--named" not in flags and ask(named, unnamed, conf))
-    out = os.path.join(base, conf["output"])
+    if not (opt.named or opt.all or opt.scan or os.path.isfile(path)):
+        opt.named = not ask(named, unnamed, conf)
+    todo = [(p, True) for p in named] + [(p, False) for p in unnamed if not opt.named]
+    out = os.path.abspath(os.path.join(base, conf["output"]))
     check = os.path.join(out, "_check")
-    os.makedirs(base if only_scan else check, exist_ok=True)
-    job = highlights.Job(out, check, store, files.workdir(base, base if only_scan else out), conf)
-    say = Log(os.path.join(store, "log.txt"))
-    todo = [(p, True) for p in named] + [(p, False) for p in unnamed if both]
-    if not only_scan:                                        # 有成品的不重剪
+    look_only = opt.scan or opt.dry_run
+    if not look_only:
+        os.makedirs(check, exist_ok=True)
+    if not opt.scan and os.path.isdir(out):                  # 有成品的不重剪
         todo = [x for x in todo if not highlights.finished(scan.stem(x[0]), out)]
+    job = highlights.Job(out, check, store, files.workdir(base, base if look_only else out), conf)
+    say = Log(os.path.join(store, "log.txt"))
     since = time.monotonic()
     say("\n开始，共 %d 个。窗口最小化就行；想停就直接关掉，下次双击会接着做。" % len(todo))
     try:
-        looks = look_at_all(todo, job, say, only_scan)
-        if only_scan:
+        looks = look_at_all(todo, job, say, opt.scan)
+        if opt.scan:
             done, total = "出错 %d 个" % sum(isinstance(r, Failed) for r in looks.values()), 0.0
         else:
-            done, total = cut_all(todo, job, say, looks)
+            done, total = cut_all(todo, job, say, looks, opt.dry_run)
     except KeyboardInterrupt:
         print("\n已停止，下次双击会接着做。")
         return
@@ -230,15 +264,14 @@ def everything(base, conf, flags, store):
                                  "，新成品共 %.1f GB。" % total if total else "。"))
     if friends:
         print("队友 / 朋友的 %d 个没剪。" % len(friends))
-    if not only_scan:
+    if not look_only:
         print("成品在 %s，截图和清单在里面的 _check 文件夹。" % out)
 
 
 def main():
-    conf, flags = files.settings(), [a for a in sys.argv[1:] if a.startswith("--")]
-    given = [a for a in sys.argv[1:] if not a.startswith("--")]
-    base = os.path.abspath(given[0] if given else conf["captures"] or os.path.dirname(files.ROOT))
-    store = os.path.join(files.ROOT, conf["store"])
+    conf, opt = files.settings(), options()
+    path = os.path.abspath(opt.path or conf["captures"] or os.path.dirname(files.ROOT))
+    store = os.path.abspath(os.path.join(files.ROOT, conf["store"]))
     os.makedirs(store, exist_ok=True)
     print("Valorant 击杀高光自动剪辑（原画质，原片不会改动）\n")
     lock = files.only_one(os.path.join(store, "running.lock"))
@@ -247,4 +280,4 @@ def main():
         return
     with lock:
         stay_awake()
-        everything(base, conf, flags, store)
+        everything(path, conf, opt, store)
