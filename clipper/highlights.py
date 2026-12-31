@@ -7,15 +7,18 @@ from collections import namedtuple
 from . import cutter, pick, reader, scan, twins
 from .rounds import count, hint
 
-# 一个录像的处理结果，对应 report.csv 里的一行
-Result = namedtuple("Result", "state kills seconds gb note", defaults=(0, 0.0, 0.0, ""))
+# 一个录像的处理结果，对应 report.csv 里的一行。files 是剪出了几个
+Result = namedtuple("Result", "state kills seconds gb note files", defaults=(0, 0.0, 0.0, "", 0))
 
 # 去哪儿、怎么剪。out 放成品，check 放截图和清单，store 放识别结果，work 放临时文件
 Job = namedtuple("Job", "out check store work conf")
 
-# 剪之前先看一遍的结果：did 是击杀怎么认出来的；kinds 是有哪些高光，seconds 和 gb 是大概多长多大；
-# why 是没什么可剪的原因，有它就不用剪
-Look = namedtuple("Look", "did kinds seconds gb why", defaults=("", 0.0, 0.0, ""))
+# 剪之前先看一遍的结果：did 是击杀怎么认出来的；kinds 是有哪些高光，seconds 和 gb 是大概多长多大，
+# files 是会剪出几个；why 是没什么可剪的原因，有它就不用剪
+Look = namedtuple("Look", "did kinds seconds gb why files", defaults=("", 0.0, 0.0, "", 0))
+
+# 一个成品：found 是里面的几处高光，segs 是要留下的几段
+Clip = namedtuple("Clip", "found segs")
 
 
 def lost(clip, path, segs):
@@ -51,25 +54,33 @@ def check(clip, path, info, segs):
 
 
 def plan(r, named, conf):
-    """r 是识别结果。返回 (要剪的几处, 要留下的几段, 关键帧, 解码时间)"""
+    """r 是识别结果。返回 ([Clip]，一个回合一个, 一个都没有的原因, 关键帧, 解码时间)"""
     timing, keys, dts = dict(cutter.TIMING, **conf["timing"]), r["keys"], r["dts"]
     if len(keys) > 3 and dts[0] < 0:            # 开头那一帧解码时间为负，拼接时会错位，跳过
         keys, dts = keys[1:], dts[1:]
     damaged = [tuple(x) for x in r["damaged"]] + ([(-1e9, r["start"])] if r["start"] > .5 else [])
     found = pick.scenes(r["name"], named, [scan.unpack(k) for k in r["kills"]], r["changes"], conf, r["won"], damaged)
-    segs = cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
-        s, r["held"], timing, r["changes"], r["deaths"], r["won"] or ())) for s in found],
-        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"], r["won"] or ())
-    return found, segs, keys, dts
+    clips = [Clip(one, cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
+        s, r["held"], timing, r["changes"], r["deaths"])) for s in one],
+        keys, r["info"]["end"], r["changes"], damaged, timing, r["deaths"], r["won"] or ())) for one in found]
+    clips = [c for c in clips if c.segs]
+    return clips, "" if clips else why_not(r, found), keys, dts
+
+
+def title(name, i, n):
+    """一个录像剪出 n 个，第 i 个的名字。从名字就看得出来剪全了没有"""
+    return "%s (%d of %d)" % (name, i, n) if n > 1 else name
 
 
 def finished(name, out):
-    """这个录像已经剪好的成品，没有就返回 None"""
-    kind = r"(highlight|\d+k|1v\d|flick|1tap|snipe|transfer|collateral)"
+    """这个录像已经剪好的几个成品，按顺序排好。一个都没有，或者有几个回合还没剪完，就是空的"""
+    kind, have = r"(?:\d+k|1v\d|flick|1tap|snipe|transfer|collateral)", {}
+    made = re.compile(r"(?: - highlight|(?: \((\d+) of (\d+)\))? - %s(?: \+ %s)*)\.mp4" % (kind, kind))
     for f in os.listdir(out):
-        if f.startswith(name) and re.fullmatch(r" - %s( \+ %s)*\.mp4" % (kind, kind), f[len(name):]):
-            return f
-    return None
+        m = f.startswith(name) and made.fullmatch(f[len(name):])
+        if m:
+            have.setdefault(int(m[2] or 1), {})[int(m[1] or 1)] = f
+    return next(([files[i] for i in sorted(files)] for n, files in have.items() if set(files) == set(range(1, n + 1))), [])
 
 
 def unread(r):
@@ -95,10 +106,10 @@ def look(path, named, job, keep=False):
         r, did = scan.load(path, job.store, job.work, keep)
     except scan.TooLong as e:
         return Look("跳过", why=str(e))
-    found, segs, _, _ = plan(r, named, job.conf)
-    seconds = sum(b - a for a, b in segs)
-    return Look(did, pick.label(found), seconds, os.path.getsize(path) / 1e9 * seconds / r["info"]["dur"],
-                "" if segs else why_not(r, found))
+    clips, why, _, _ = plan(r, named, job.conf)
+    seconds = sum(b - a for c in clips for a, b in c.segs)
+    return Look(did, "，".join(pick.label(c.found) for c in clips), seconds,
+                os.path.getsize(path) / 1e9 * seconds / r["info"]["dur"], why, len(clips))
 
 
 def repeated(recordings, store, conf, failed=()):
@@ -110,8 +121,8 @@ def repeated(recordings, store, conf, failed=()):
         if not r:
             continue
         if r["recogniser"] == scan.RECOGNISER:
-            found, segs, _, _ = plan(r, named, conf)
-            times = [k.time for s in found for k in s.kills if any(a <= k.time <= b for a, b in segs)]
+            times = [k.time for c in plan(r, named, conf)[0] for s in c.found for k in s.kills
+                     if any(a <= k.time <= b for a, b in c.segs)]
         else:                                                 # 以前剪好的，旧办法认的，不值得为它重新认：当每一杀都在
             times = [k["t"] for k in r["kills"]]
         if times:
@@ -119,41 +130,55 @@ def repeated(recordings, store, conf, failed=()):
     return twins.spare(clips)
 
 
-def describe(clip, named, r, found, segs):
-    """一个成品在清单里怎么写"""
-    n, name, seconds = max(count(s.kills) for s in found), r["name"], sum(b - a for a, b in segs)
-    want = hint(name) if named else None
-    notes = [] if named else ["%s %d 处" % (kind, sum(s.kind == kind for s in found))
-                              for kind in dict.fromkeys(s.kind for s in found)]
-    notes += ["分成 %d 段拼接" % len(segs)] if len(segs) > 1 else []
-    if want and n != want:
-        notes.append("名字写 %d 杀，认出 %d 杀" % (want, n))
-    notes.append("原片 " + " + ".join("%d:%02d-%d:%02d" % (
-        a // 60, a % 60, b // 60, b % 60) for a, b in segs))
-    return Result("剪好", n, seconds, os.path.getsize(clip) / 1e9, "；".join(notes) + unread(r))
+def describe(done, named, r, clips):
+    """一个录像在清单里怎么写。done 是剪好的几个文件，clips 是它们里面有什么"""
+    n, want = max(count(s.kills) for c in clips for s in c.found), hint(r["name"]) if named else None
+    notes = ["名字写 %d 杀，认出 %d 杀" % (want, n)] if want and n != want else []
+    notes += ["一个回合一个，剪成 %d 个" % len(clips)] if len(clips) > 1 else []
+    for c in clips:
+        notes += [] if named else ["%s %d 处" % (kind, sum(s.kind == kind for s in c.found))
+                                   for kind in dict.fromkeys(s.kind for s in c.found)]
+        notes += ["分成 %d 段拼接" % len(c.segs)] if len(c.segs) > 1 else []
+        notes.append("原片 " + " + ".join("%d:%02d-%d:%02d" % (
+            a // 60, a % 60, b // 60, b % 60) for a, b in c.segs))
+    return Result("剪好", n, sum(b - a for c in clips for a, b in c.segs), sum(map(os.path.getsize, done)) / 1e9,
+                  "；".join(notes) + unread(r), len(clips))
 
 
 def recall(path, named, job):
     """已经剪好、清单里却没有的（上次剪到一半关掉了，或者清单被别的软件占着）：不重剪，只补上那一行"""
-    clip = os.path.join(job.out, finished(scan.stem(path), job.out))
+    done = [os.path.join(job.out, f) for f in finished(scan.stem(path), job.out)]
     r, _ = scan.load(path, job.store, job.work)
-    found, segs, _, _ = plan(r, named, job.conf)
-    seconds = reader.probe(clip)["dur"]
-    if segs and abs(sum(b - a for a, b in segs) - seconds) < 1:
-        return describe(clip, named, r, found, segs)
-    return Result("剪好", 0, seconds, os.path.getsize(clip) / 1e9, "按以前的设置剪的")
+    clips, long = plan(r, named, job.conf)[0], [reader.probe(p)["dur"] for p in done]
+    if len(clips) == len(done) and all(abs(sum(b - a for a, b in c.segs) - t) < 1 for c, t in zip(clips, long)):
+        return describe(done, named, r, clips)
+    return Result("剪好", 0, sum(long), sum(map(os.path.getsize, done)) / 1e9, "按以前的设置剪的", len(done))
 
 
 def do_one(path, named, job):
-    """剪一个录像。返回 Result"""
+    """剪一个录像，一个回合存成一个文件。返回 Result"""
     name = scan.stem(path)
     if finished(name, job.out):
         return Result("已有")
     r, _ = scan.load(path, job.store, job.work)
-    found, segs, keys, dts = plan(r, named, job.conf)
-    if not segs:
-        return Result("没剪", note=why_not(r, found))
-    dst = os.path.join(job.out, "%s - %s.mp4" % (name, "highlight" if named else pick.label(found)))
-    cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: check(clip, path, r["info"], segs))
-    cutter.contact_sheet(dst, segs, [k.time for s in found for k in s.kills], os.path.join(job.check, name + ".jpg"))
-    return describe(dst, named, r, found, segs)
+    clips, why, keys, dts = plan(r, named, job.conf)
+    if why:
+        return Result("没剪", note=why)
+    done, wrong, note = [], [], ""
+    for i, (found, segs) in enumerate(clips, 1):
+        one = title(name, i, len(clips))
+        dst = os.path.join(job.out, "%s - %s.mp4" % (one, "highlight" if named else pick.label(found)))
+        done.append(dst)
+        if os.path.exists(dst):                                # 上次剪完这一个就关掉了
+            continue
+        try:                                                  # 一个没剪成，别的回合还是要剪
+            cutter.cut(path, segs, dst, keys, dts, job.work, lambda clip: check(clip, path, r["info"], segs))
+            kills = [k.time for s in found for k in s.kills]
+            if not cutter.contact_sheet(dst, segs, kills, os.path.join(job.check, one + ".jpg")):
+                note = "；截图没做出来"
+        except Exception as e:
+            wrong.append(e)
+    if wrong:
+        raise wrong[0]
+    made = describe(done, named, r, clips)
+    return made._replace(note=made.note + note)

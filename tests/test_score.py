@@ -71,4 +71,4 @@ def test_a_recording_with_two_rounds(tmp_path, place):
                        scores=[(0, 6, 2), (9, 7, 2), (36, 7, 3)], alive=[(0, 1, 1), (26, 1, 2)])
     r, _ = scan.load(p, place.store, place.work)
     assert [round(t) for t in r["changes"]] == [9, 36] and [round(t) for t in r["won"]] == [9]
-    assert [s.kind for s in highlights.plan(r, False, place.conf)[0]] == ["1v1"]
+    assert [[s.kind for s in c.found] for c in highlights.plan(r, False, place.conf)[0]] == [["1v1"]]

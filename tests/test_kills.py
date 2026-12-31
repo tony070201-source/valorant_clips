@@ -155,6 +155,7 @@ def test_the_score_decides_when_there_are_no_numbers():
     assert times(rounds.split_rounds(kills, [20.0])) == [[10], [40]]
     assert times(rounds.split_rounds(kills, [])) == [[10, 40]]
     assert times(rounds.split_rounds([Kill(10), Kill(18)], [11.0])) == [[10, 18]]     # 回合刚结束还能打
+    assert times(rounds.split_rounds([Kill(18), Kill(50)], [11.0])) == [[18], [50]]     # 那也还是上一回合的
     assert times(rounds.split_rounds([Kill(10), Kill(130)], [])) == [[10], [130]]
 
 

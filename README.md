@@ -11,7 +11,7 @@ Finds your own kills in Valorant recordings and cuts them into highlight clips a
 1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again.
 2. Find your own kills: the rows with a yellow outline in the kill feed, top right. A row stays for 4.75 seconds, moves up and may be hidden for a moment; it still counts once.
 3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the [score](#reading-the-score) at the top decides.
-4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name).
+4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name), and every round that has some becomes a clip of its own.
 5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one, or until the round is won. Kills up to 10 seconds apart stay connected, so a fight feels continuous; if they are further apart, the middle is cut out. A clip of a single kill takes 5 seconds. Some things [stay in one piece](#what-stays-in-one-piece) for longer.
 6. Join the pieces at keyframes, without re-encoding, then read the finished clip once more. It gets its name only if the picture is whole and no piece has lost its end.
 
@@ -30,7 +30,7 @@ Finds your own kills in Valorant recordings and cuts them into highlight clips a
 
 The first three rows are cut as a whole. The rows after them count only kills outside those rounds.
 
-A recording like this is the last few minutes before I pressed save, so the reason for saving it is usually in its last round, and the rounds before are only there by chance. The single moments of an earlier round are therefore left out if a later round has something to cut. That is most of the difference between the last two columns; `leftovers` keeps them all. Rounds that are cut as a whole are kept wherever they are.
+A recording like this is the last few minutes before I pressed save, so the reason for saving it is usually in its last round, and the rounds before are only there by chance. The single moments of an earlier round are therefore left out if a later round has something to cut. That is most of the difference between the last two columns; `leftovers` keeps them all. Rounds that are cut as a whole are kept wherever they are. Different rounds are never joined into one clip: 18 of my recordings gave two clips and one gave three. Only modes without rounds, such as deathmatch, always give a single clip.
 
 File names help to check these rules too. Of the 31 recordings I had named `1tap`, 30 contain one by this rule, and the last one is a kill with the knife. The word `flick` is more a matter of taste: in the 33 recordings named that way the largest turn is anywhere between 2° and 74°, and half of them stay below 16°. The size is therefore a setting.
 
@@ -41,7 +41,7 @@ Looking at the pictures of each kill, all 24 one taps drawn at random and 34 of 
 - **A clutch.** While you are the last one alive there is something to see even when nobody falls, so kills up to 20 seconds apart stay connected, and so does the end of the round if it comes that soon after the last kill.
 - **An ultimate that is a weapon**: Jett's knives, Neon's beam and Chamber's rifle. If one of the kills was made with it, the whole time it was in your hand is kept. The corner with the bullets shows it: the knives and the beam have a symbol of their own there, and Chamber's rifle never has bullets in reserve. Putting it away for less than 10 seconds does not end it. A long walk before the first kill is left out, though: if the ultimate came out more than 10 seconds before it, the clip begins 6 seconds before the kill, like any other, or when the ultimate came out once more in those 10 seconds.
 
-If you die after the last kill, the clip ends 3.5 seconds later, though never less than 6 seconds after the kill. A round that your team still wins within 15 seconds of that kill is shown to its end. In the kill feed your own death is the mirror image of a kill: red on the left, your portrait with its yellow frame on the right. A ring where the colours meet means that you fell during an ultimate that brings you back, which does not count.
+If you die after the last kill, the clip ends 3.5 seconds later. From then on it would only show a teammate's view, so it makes no difference whether the round is still won. Only a win within 4 seconds of that kill is shown to its end. In the kill feed your own death is the mirror image of a kill: red on the left, your portrait with its yellow frame on the right. A ring where the colours meet means that you fell during an ultimate that brings you back, which does not count.
 
 ### Reading the score
 
@@ -121,7 +121,7 @@ python valorant_highlights.py [recordings folder or one recording] [--named | --
 | `--scan` | Cut nothing; keep the small pictures too (about 12 MB per recording), to improve recognition later without reading the originals again |
 | `--dry-run` | Cut nothing; write what would be cut, and how large it is, to `_scan/plan.csv` |
 
-Clips go to `Highlights` inside the recordings folder, with a contact sheet per clip and `report.csv` in `Highlights/_check`. A clip that exists is never replaced; delete it to have it cut again.
+Clips go to `Highlights` inside the recordings folder, with a contact sheet per clip and `report.csv` in `Highlights/_check`. If a recording gives several, their names say so: `… (1 of 2) - 3k.mp4` and `… (2 of 2) - 1tap.mp4`. A clip that exists is never replaced; delete it to have it cut again.
 
 ### Settings
 
@@ -134,7 +134,7 @@ Copy `local_config.example.json` to `local_config.json`. That file stays on your
 | `output` | Where clips go: a name inside the recordings folder, or a full path. If a cloud service syncs that folder, a full path elsewhere keeps the clips out of it |
 | `store` | Where recognition results are kept |
 | `skip_words` | Recordings with these words in their name are left alone, such as those of friends. A date and time leaves out a single recording |
-| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `died` is how long the clip goes on after your own death if the round is not won; `short_before` and `short_after` are for clips of one kill |
+| `timing` | Seconds before a kill, after it and after the last one; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill |
 | `plain_3k` | Whether three ordinary kills in a round are cut as well |
 | `flick_degrees`, `small_flick_degrees` | How far a flick must turn, and how far if one or two bullets were enough |
 | `one_tap` | Whether one taps are cut |
@@ -178,11 +178,11 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 只想剪一个录像：把它的文件拖到 `make-highlights.bat` 上。
 - 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；没写几杀就剪最后有击杀的那一回合。
 - 没改过名的录像：一回合 4 杀以上都剪；3 杀的要有亮点才剪：甩枪、连续击杀、扫射转移、一枪爆头、难打的狙、小狙或手枪的爆头，或者是以少打多（1 打 3、3 打 4 都算，4 打 5 不算）；残局都剪：一个人对着两个以上打死至少两个，或者一杀就赢下来；单独一杀的看甩枪、一枪爆头和难打的狙，只留 5 秒。
-- 录像存的是最后几分钟，真正要的多半在最后一回合。后面的回合里有可剪的，前面回合里单独的几下（甩枪、一枪爆头、狙这些）就不剪了；要整个剪的三杀以上和残局，在哪个回合都留。
+- 录像存的是最后几分钟，真正要的多半在最后一回合。后面的回合里有可剪的，前面回合里单独的几下（甩枪、一枪爆头、狙这些）就不剪了；要整个剪的三杀以上和残局，在哪个回合都留。不同的回合分开存，一个回合一个成品，不接在一起。
 - 同一段连着存了好几遍的，只剪最新的一份。
 - 狙击枪开了镜甩枪不难，所以按难度打分：敌人露头多久、跑多快、准星追了多远、看起来多小、之前有没有被闪或者在烟里。50 分以上才剪。
 - 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒。两杀隔 10 秒以内一直连着，隔得更久就把中间剪掉；残局里 20 秒以内都连着。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
-- 杀完以后自己死了：15 秒以内队友赢下来的，留到赢；没赢的，死后 3.5 秒就停，不过离最后一杀至少 6 秒。
-- 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。已经有的成品不会被覆盖，想重剪就先删掉它。
+- 杀完以后自己死了：死后 3.5 秒就停，后面是队友的视角，赢没赢都不留。只有最后一杀以后 4 秒以内就赢了的，才留到赢。
+- 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。一个录像剪出两个的，名字里写着 `(1 of 2)` 和 `(2 of 2)`。已经有的成品不会被覆盖，想重剪就先删掉它。
 - 把 `local_config.example.json` 复制成 `local_config.json`，可以改录像文件夹（可以有好几个）、成品放哪儿、留几秒、甩多少度才算甩枪、狙要多少分、哪些名字的录像不剪。

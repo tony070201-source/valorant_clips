@@ -162,16 +162,16 @@ def write_plan(path, looks):
 
 
 def cut_all(todo, job, say, looks, only_plan=False, done=()):
-    """第二、三步：算一算有多大，然后剪。done 是以前就剪好的。返回 (各种结果有几个, 新成品多少 GB)"""
+    """第二、三步：算一算有多大，然后剪。done 是以前就剪好的。返回最后那句话：各种结果有几个，剪出了几个、多大"""
     todo = [(p, named) for p, named in todo if getattr(looks[scan.stem(p)], "seconds", 0)]
     want = [looks[scan.stem(p)] for p, _ in todo]
     free = shutil.disk_usage(job.work).free / 1e9
-    say("第 2 步：要剪 %d 个，一共 %.0f 分钟，大约 %.0f GB。磁盘还剩 %.0f GB" % (
-        len(todo), sum(x.seconds for x in want) / 60, sum(x.gb for x in want), free))
+    say("第 2 步：从 %d 个录像里剪 %d 个，一共 %.0f 分钟，大约 %.0f GB。磁盘还剩 %.0f GB" % (
+        len(todo), sum(x.files for x in want), sum(x.seconds for x in want) / 60, sum(x.gb for x in want), free))
     if only_plan:
         path = os.path.join(job.store, "plan.csv")
         write_plan(path, looks)
-        return "只算了算，没有剪。清单在 %s" % path, 0.0
+        return "只算了算，没有剪。清单在 %s" % path
     if sum(x.gb for x in want) > free - RESERVE_GB:
         say("  放不下全部。会先剪改过名的，剪到磁盘只剩 %d GB 就停；腾出地方再双击会接着剪" % RESERVE_GB)
 
@@ -190,19 +190,20 @@ def cut_all(todo, job, say, looks, only_plan=False, done=()):
     def full():
         return shutil.disk_usage(job.work).free < RESERVE_GB * 1e9
     say("第 3 步：剪")
-    count, total, n, since = {}, 0.0, 0, time.monotonic()
+    count, made, total, n, since = {}, 0, 0.0, 0, time.monotonic()
     for name, r in together(highlights.do_one, [(scan.stem(p), p, named, job) for p, named in todo], full):
         r = Result("出错", note=r) if isinstance(r, Failed) else r
         report.put(name, r)
-        count[r.state], total, n = count.get(r.state, 0) + 1, total + r.gb, n + 1
-        what = "%d 杀 %.0f 秒 %.2f GB" % r[1:4] if r.state == "剪好" else r.note
+        count[r.state], made, total, n = count.get(r.state, 0) + 1, made + r.files, total + r.gb, n + 1
+        what = "%d 杀 %.0f 秒 %.2f GB" % r[1:4] + "，%d 个" % r.files * (r.files > 1) if r.state == "剪好" else r.note
         say("  [%d/%d] %s  %s  %s%s" % (n, len(todo), name, r.state, what, left(since, n, len(todo) - n)))
         report.write()
     if n < len(todo):
-        say("磁盘剩余不到 %d GB，先停在这里，还有 %d 个没剪。" % (RESERVE_GB, len(todo) - n))
+        say("磁盘剩余不到 %d GB，先停在这里，还有 %d 个录像没剪。" % (RESERVE_GB, len(todo) - n))
     if not report.write(30):
         say("report.csv 被别的软件占着，没写进去。关掉那个软件再双击一次就会补上。")
-    return "，".join("%s %d 个" % x for x in count.items()) or "没有新的要剪", total
+    return ("，".join("%s %d 个录像" % x for x in count.items()) or "没有新的要剪") + (
+        "，新成品 %d 个，共 %.1f GB" % (made, total) if made else "")
 
 
 # ---------------------------------------------------------------- 从头到尾
@@ -267,17 +268,16 @@ def everything(path, conf, opt, store):
     try:
         looks = look_at_all(todo, job, say, opt.scan)
         if opt.scan:
-            done, total = "出错 %d 个" % sum(isinstance(r, Failed) for r in looks.values()), 0.0
+            done = "出错 %d 个" % sum(isinstance(r, Failed) for r in looks.values())
         else:
             leave_out_repeated(todo, have, looks, job)
-            done, total = cut_all(todo, job, say, looks, opt.dry_run, have)
+            done = cut_all(todo, job, say, looks, opt.dry_run, have)
     except KeyboardInterrupt:
         print("\n已停止，下次双击会接着做。")
         return
     finally:
         shutil.rmtree(job.work, ignore_errors=True)
-    say("完成，用时 %d 分钟。%s%s" % ((time.monotonic() - since) / 60 + 1, done,
-                                 "，新成品共 %.1f GB。" % total if total else "。"))
+    say("完成，用时 %d 分钟。%s。" % ((time.monotonic() - since) / 60 + 1, done))
     if skipped:
         print("名字里有 skip_words 的 %d 个没剪（队友、朋友的，或者你说过不要的）。" % len(skipped))
     if not look_only:
