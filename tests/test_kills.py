@@ -197,6 +197,7 @@ def test_a_name_that_speaks_of_several_rounds():
 
 @pytest.mark.parametrize("name, wants", [("Valorant 2026.01.01 jett 4k", [4]), ("neon ACE", [5]), ("clove 1v5", [5]),
                                          ("jett 1v4 5k", [5]), ("2k then 4k", [4, 2]), ("3k+3k", [3, 3]), ("op flick", []),
-                                         ("ace+2k", [5, 2]), ("jett 5k ace", [5]), ("neon 1v5 ace", [5])])
+                                         ("ace+2k", [5, 2]), ("jett 5k ace", [5]), ("neon 1v5 ace", [5]),
+                                         ("jett 6k ace", [6]), ("jett 4k 12k", [4]), ("jett 10k", []), ("jett 0k", [])])
 def test_kill_count_in_the_name(name, wants):
     assert rounds.hints(name) == wants

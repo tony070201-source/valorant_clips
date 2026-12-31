@@ -165,7 +165,17 @@ python valorant_highlights.py [recordings folder or one recording] [--named | --
 | `--scan` | Cut nothing; keep the small pictures too (about 12 MB per recording), to improve recognition later without reading the originals again |
 | `--dry-run` | Cut nothing; write what would be cut, and how large it is, to `_scan/plan.csv` |
 
-Clips go to `Highlights` inside the recordings folder, with a contact sheet per clip and `report.csv` in `Highlights/_check`. If a recording gives several, their names say so: `… (1 of 2) - 3k.mp4` and `… (2 of 2) - 1tap.mp4`. A clip that exists is never replaced; delete it to have it cut again.
+Clips go to `Highlights` inside the recordings folder, with a contact sheet per clip and `report.csv` in `Highlights/_check`. If a recording gives several, their names say so: `… (1 of 2) - 3k.mp4` and `… (2 of 2) - 1tap.mp4`. A clip that exists is never replaced; delete it to have it cut again. It may lie in any folder inside `Highlights`, so you can sort clips by hand, or let the program do it.
+
+### Folders by account and kills
+
+With `"folders": ["account", "kills"]` every clip goes into a folder for the account it was played on, and inside that into one for its number of kills: `5杀`, `4杀` and so on. The other way round, or only one of the two, works as well. If a renamed recording gives one clip and its name speaks of more kills than were found, the folder follows the name, because the game sometimes counts the last one as an assist.
+
+Your own name in the kill feed tells the account. The program does not read it but compares pictures. The name has the same place in each of your rows, so the middle value of all rows in a recording keeps its white letters, and the game behind them fades away. This small picture is compared with those of the names seen before. I checked this with 487 recordings, every one against every other: the likeness of two pictures was at least 0.57 for the same name and at most 0.54 for different ones. Two names that differ in a single letter could be taken for one.
+
+A name not seen before is called `帐号 1`, `帐号 2` and so on. Its picture goes into `_scan/accounts.txt`, drawn in letters like `shapes.txt`, so you can see what it says. Change the heading above it, and new clips go into a folder of that name; a folder that is there already has to be renamed by hand. Two names with the same heading share a folder. If you play with hidden names, the feed shows *Me* for every account. Then list the recordings of an account under `accounts`, which overrules the picture. Clips whose name cannot be read go into `没认出帐号`.
+
+Clips cut before you chose folders are moved into theirs at the next start that includes their recordings, without being cut again. Those you have put into some folder stay there, and those cut with other settings stay outside, because the program no longer knows what is in them. The window says how many.
 
 ### Settings
 
@@ -178,6 +188,8 @@ Copy `local_config.example.json` to `local_config.json`. That file stays on your
 | `output` | Where clips go: a name inside the recordings folder, or a full path. If a cloud service syncs that folder, a full path elsewhere keeps the clips out of it |
 | `store` | Where recognition results are kept |
 | `skip_words` | Recordings with these words in their name are left alone, such as those of friends. A date and time leaves out a single recording |
+| `folders` | How clips are [sorted into folders](#folders-by-account-and-kills): `["account", "kills"]`, one of them, or `[]` for a single folder |
+| `accounts` | Which recordings belong to an account whose name cannot be seen or was taken for another: `{"first": ["2026.01.01 jett 3k"]}` |
 | `timing` | Seconds before a kill, after it, and after the last one if the end of the round is not seen; `join` is how far apart two kills may be and still stay connected, `clutch_join` the same in a clutch; `rest` is how long the clip stays after the last shot of a fight, and how early it comes back before the first shot of the next; `min_skip` is how much must go for the middle to be cut out at all, and `calm` how far either end of such a cut may move to find a calm moment; `fade` is how long the sound takes to go down where a join or the end stays loud, and 0 leaves it alone; `died` is how long the clip goes on after your own death, and `won` how soon after the last kill the round must be won for the clip to go on to the win all the same; `short_before` and `short_after` are for clips of one kill, and `talk` is how long any clip may wait at its end for somebody to finish a sentence, or for a gunfight to die down |
 | `plain_3k` | Whether three ordinary kills in a round are cut as well |
 | `flick_degrees`, `small_flick_degrees` | How far a flick must turn, and how far if one or two bullets were enough |
@@ -198,7 +210,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | File | Part |
 | :-- | :-- |
 | `clipper/reader.py` | Read a recording completely and say what could not be read |
-| `clipper/killfeed.py` | Recognise your own kills and deaths, and read the number beside a kill |
+| `clipper/killfeed.py` | Recognise your own kills and deaths, read the number beside a kill, and take a picture of your name |
 | `clipper/shapes.txt` | Numbers, weapons and symbols of the game, as readable text |
 | `clipper/score.py` | Read the score: when a round was decided, and who won it |
 | `clipper/clock.py` | Read the clock: when the next round began |
@@ -213,6 +225,7 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | `clipper/twins.py` | Find recordings of the same moment |
 | `clipper/cutter.py` | Choose cut points, cut, make the contact sheet |
 | `clipper/fade.py` | Fade the sound at a join or at the end, without touching anything else in the clip |
+| `clipper/folders.py` | Tell which account a recording was played on, and choose the folder of a clip |
 | `clipper/highlights.py` | One recording from start to finish |
 | `clipper/files.py` | Settings; find recordings; save safely while other programs hold files |
 | `clipper/cli.py` | Work through all recordings with several processes |
@@ -233,5 +246,6 @@ The tests draw their own recordings, including damaged ones, so the repository h
 - 中间剪掉的，剪的那一下会挑平静的时候：没在放技能、换弹、下包或者拆包，游戏的声音也停了；有人在说话的，等他说完、停下来的那一下再剪。为了等到这样的时候，前后最多各多留 3.5 秒。还是很响的，声音先弱下去再起来，不会突然掐断。哪里都不平静、省得又不多的就不剪了；中间自己死过的除外，那只是在等重生。
 - 用大招（飞刀、Neon 的大招、Chamber 的大狙）打死的，整个大招都留着；拿出来 10 秒以后才打死第一个的，前面那段跑路不要。
 - 杀完以后自己死了：死后 3.5 秒就停，后面是队友的视角，赢没赢都不留。只有最后一杀以后 4 秒以内就赢了的，才留到赢。
-- 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。一个录像剪出两个的，名字里写着 `(1 of 2)` 和 `(2 of 2)`。已经有的成品不会被覆盖，想重剪就先删掉它。
-- 把 `local_config.example.json` 复制成 `local_config.json`，可以改录像文件夹（可以有好几个）、成品放哪儿、留几秒、甩多少度才算甩枪、狙要多少分、哪些名字的录像不剪。
+- 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。一个录像剪出两个的，名字里写着 `(1 of 2)` 和 `(2 of 2)`。已经有的成品不会被覆盖，想重剪就先删掉它；放在 `Highlights` 里的哪个文件夹都算有。
+- 想分文件夹放，就在设置里写 `"folders": ["account", "kills"]`：先按是哪个帐号打的，里面再按几杀。帐号看击杀提示里你自己的名字，没见过的先叫 `帐号 1`，在 `_scan/accounts.txt` 里改成你要的名字，几个写成一样的就放在一起；已经建好的文件夹要自己改名。游戏里隐藏了名字的都只写 Me，把那些录像写进 `accounts` 里。看不清名字的放在 `没认出帐号`。以前剪好的，下次运行会分进去，不重剪；按别的设置剪的留在外面，窗口里会说有几个。
+- 把 `local_config.example.json` 复制成 `local_config.json`，可以改录像文件夹（可以有好几个）、成品放哪儿、留几秒、甩多少度才算甩枪、狙要多少分、哪些名字的录像不剪、要不要分文件夹。

@@ -36,11 +36,11 @@ def stamp(img, shape, right, top):
 
 
 def feed_row(seed, mine=True, number=0, assist=False, ult=False, smear=False, gun="", headshot=False,
-             wall=False):
+             wall=False, me=""):
     """一行击杀提示，34 像素高（1080p）：第几杀、头像、武器、青绿色的一半、红色的一半、对方头像。
 
     seed 决定对方是谁；number 是标在头像左边的本回合第几杀，从 3 开始；assist 是队友杀的、我助攻；
-    ult 是对方正开着复活类大招，交界旁边有个顶天立地的圆圈；
+    ult 是对方正开着复活类大招，交界旁边有个顶天立地的圆圈；me 是自己的名字，每个字母画成一个图案，空格是空的；
     smear 是上下两边被背景的颜色糊到，1080p 的录像里常见，看着像有黄线。"""
     rng = np.random.default_rng(seed)
     long = 420 + seed * 23 % 60                                     # 名字有长有短
@@ -56,6 +56,13 @@ def feed_row(seed, mine=True, number=0, assist=False, ult=False, smear=False, gu
         a[:, :56, :3] = YELLOW
         a[4:30, 6:50, :3] = 90
         a[:2, :, :3] = a[32:, :, :3] = YELLOW
+        for i, c in enumerate(me):
+            rng = np.random.default_rng(ord(c))
+            letter = rng.random((5, 3)) < .4
+            letter[rng.integers(5), [0, 2]] = True                  # 左边右边都要有一点，不然看不出是几个字
+            x = 71 + 8 * i - 4 * me[:i].count(" ")                  # 空格窄一点
+            at = a[11:21, x:x + 6, :3]
+            at += (255 - at) * np.kron(letter * (c != " "), np.ones((2, 2)))[..., None]
     else:
         a[4:30, 6:50, :3] = 90
         a[4:14, 10:46, :3] = YELLOW                                 # 队友的角色是黄头发

@@ -4,6 +4,8 @@
   "output": "Highlights",
   "store": "_scan",
   "skip_words": ["teammate", "friend"],
+  "folders": [],
+  "accounts": {},
   "timing": {
     "before": 6,
     "after": 5.5,

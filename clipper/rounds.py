@@ -75,13 +75,18 @@ def count(group):
     return sum(not k.ult for k in group)
 
 
-def hints(name):
-    """从名字里看这个片段应该有几杀：5k / ace / 1v4。写了几个数的（4k+2k）说的是几个回合，多的在前；没写的是空的"""
+def said(name):
+    """名字里写了几杀：5k / ace。写了几个数的（4k+2k）说的是几个回合，多的在前；没写的是空的，10k 这种不算"""
     n = name.lower()
-    want = [int(x) for x in re.findall(r"(\d)k\b", n)]
-    if re.search(r"\bace\b", n) and 5 not in want:
+    want = [int(x) for x in re.findall(r"(?<!\d)([1-9])k\b", n)]
+    if re.search(r"\bace\b", n) and max(want, default=0) < 5:
         want.append(5)
-    return sorted(want, reverse=True) or [int(x) for x in re.findall(r"1v(\d)", n)[-1:]]
+    return sorted(want, reverse=True)
+
+
+def hints(name):
+    """从名字里看这个片段应该有几杀。没写几杀、写了 1v4 的，当作 4"""
+    return said(name) or [int(x) for x in re.findall(r"1v(\d)", name.lower())[-1:]]
 
 
 def choose(groups, wants):

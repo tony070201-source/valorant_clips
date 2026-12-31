@@ -90,8 +90,39 @@ def test_everything(home, monkeypatch, capsys):
     # 再双击一次：剪好的不会重剪，清单里还是每个录像一行
     kept = md5(str(home / "captures" / "Highlights" / "_check"))
     again, rows2 = start(monkeypatch, home, "--all")
-    assert again == clips and rows2 == rows
+    assert again == clips and rows2 == rows and "以前剪好的" not in capsys.readouterr().out
     assert kept.keys() == md5(str(home / "captures" / "Highlights" / "_check")).keys()
+
+
+def test_clips_are_sorted_into_folders(home, monkeypatch, capsys):
+    """先剪好一个放在一起，再在设置里写上 folders：剪好的不重剪，和新剪的都分进去"""
+    val, out, name = home / "captures" / "Valorant", home / "captures" / "Highlights", "Valorant 2026.01.01 jett 3k"
+    (val / "Valorant 2026.01.05 - 10.00.00.01.mp4").unlink()
+    new = str(val / "Valorant 2026.01.06 - 10.00.00.01.mp4")
+    fake.recording(new, 14, [7.0], shots=[6.875], gun="sheriff", headshot=True, me="mika")
+    os.utime(new, (1.6e9, 1.6e9))                                       # 不是和 01.03 那个同时录的
+    (clip,), _ = start(monkeypatch, home, "--named")
+    before = os.stat(out / clip).st_mtime_ns
+    (home / "local_config.json").write_text(json.dumps(dict(
+        store=str(home / "_scan"), folders=["account", "kills"], accounts=dict(me=name))), encoding="utf-8")
+    old = home / "_scan" / (name + ".json")                             # 而且是用旧办法认的，里面没有名字
+    r = json.loads(old.read_text(encoding="utf-8"))
+    old.write_text(json.dumps(dict(r, recogniser=1)), encoding="utf-8")
+    assert start(monkeypatch, home, "--named", "--dry-run")[0] == [clip]                    # 只算一算的，什么都不动
+    capsys.readouterr()
+    loose, rows = start(monkeypatch, home, "--all")
+    said = capsys.readouterr().out
+    clips = {p.relative_to(out).as_posix() for p in out.rglob("*.mp4")}
+    assert loose == [] and clips == {
+        "me/3杀/" + clip, "帐号 1/1杀/Valorant 2026.01.06 - 10.00.00.01 - 1tap.mp4",
+        "没认出帐号/3杀/VALORANT   2026-01-02 10-00-00 - 3k.mp4", "没认出帐号/1杀/Valorant 2026.01.03 - 10.00.00.01 - 1tap.mp4"}
+    assert said.count("第 1 步") == 1 and "以前剪好的有 1 个录像要重新认一遍" in said and "以前剪好的 1 个分进了文件夹" in said and "先叫“帐号 1”" in said
+    assert os.stat(out / "me" / "3杀" / clip).st_mtime_ns == before and rows[name]["结果"] == "剪好"
+    again, rows2 = start(monkeypatch, home, "--all")
+    said = capsys.readouterr().out
+    assert rows2 == rows and {p.relative_to(out).as_posix() for p in out.rglob("*.mp4")} == clips
+    assert "从 0 个录像里剪 0 个" in said and "文件夹" not in said.split("第 2 步")[1].split("第 3 步")[0]
+    assert said.count("第 1 步") == 1
 
 
 def test_the_list_catches_up_after_an_interrupted_run(home, monkeypatch):
