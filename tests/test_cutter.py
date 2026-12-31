@@ -45,13 +45,21 @@ def test_removes_the_dead_time_between_kills(match, tmp_path):
     _, out, _, work = folders(tmp_path)
     info, res, kills, _ = highlights.analyse(match)
     segs = cutter.segments([kills[0], kills[-1]], res.keys, info["end"])
-    assert len(segs) == 2 and segs[0][1] < 10 < 21 < segs[1][0]
+    assert len(segs) == 2 and segs[0][1] < 12.5 < 21 < segs[1][0]
     dst = os.path.join(out, "x.mp4")
     cutter.cut(match, segs, dst, res.keys, res.dts, work)
     want = sum(b - a for a, b in segs)
     highlights.check(dst, info, want)
     t = np.array(sorted(p for _, _, p, _ in reader.packets(dst, [])))
     assert np.diff(t).max() < .2                              # 接口处画面不停顿
+
+
+@pytest.mark.parametrize("gap, pieces", [(3, 1), (10, 1), (21, 1), (22, 2)])
+def test_stays_continuous_unless_the_pause_is_long(gap, pieces):
+    """击杀前留 6 秒、后留 5.5 秒；中间空着超过 10 秒才剪掉"""
+    segs = cutter.segments([20.0, 20.0 + gap], np.arange(0, 80, .25), 80.0)
+    assert len(segs) == pieces
+    assert segs[0][0] == 14.0 and segs[-1][1] == 20.0 + gap + 6.0
 
 
 def test_never_cuts_from_the_damaged_part(damaged, tmp_path):
@@ -81,7 +89,7 @@ def test_goes_around_a_damaged_stretch_in_the_middle(match, tmp_path):
 def test_kills_inside_a_damaged_stretch_are_left_out():
     keys = np.arange(0, 60, .25)
     segs = cutter.segments([10.0, 20.0, 40.0], keys, 60.0, (), [(18.0, 22.0)])
-    assert segs == [[6.0, 12.5], [36.0, 46.0]]
+    assert segs == [[4.0, 15.5], [34.0, 46.0]]
     assert cutter.segments([20.0], keys, 60.0, (), [(18.0, 22.0)]) == []
 
 

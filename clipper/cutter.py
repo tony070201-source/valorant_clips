@@ -8,10 +8,10 @@ import numpy as np
 from . import files
 from .ffmpeg import run
 
-PRE = 4.0            # 每次击杀前留几秒
-POST = 2.5           # 每次击杀后留几秒
-TAIL = 6.0           # 最后一杀后面多留几秒（ACE / CLUTCH 字样）
-JOIN = 7.0           # 两段之间空档短于这个秒数就不剪开
+PRE = 6.0            # 每次击杀前留几秒
+POST = 5.5           # 每次击杀后留几秒
+TAIL = 6.0           # 最后一杀后面留几秒（ACE / CLUTCH 字样）
+JOIN = 10.0          # 两段之间空着超过这个秒数才剪掉中间，不然一直连着
 
 
 def segments(kills, keys, end, changes=(), damaged=()):
