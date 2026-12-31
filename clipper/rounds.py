@@ -1,0 +1,80 @@
+# -*- coding: utf-8 -*-
+"""分回合：看顶上的比分什么时候变，再挑出要剪的那一回合。"""
+import re
+
+import numpy as np
+
+
+def _blur(a, r):
+    k = 2 * r + 1
+    p = np.pad(a, ((0, 0), (r, r), (r, r)), mode="edge")
+    c = np.cumsum(np.cumsum(np.pad(p, ((0, 0), (1, 0), (1, 0))), 1), 2)
+    return (c[:, k:, k:] - c[:, :-k, k:] - c[:, k:, :-k] + c[:, :-k, :-k]) / (k * k)
+
+
+def round_changes(ts, sc):
+    """比分数字变化的时刻（= 一回合结束）"""
+    n = len(ts)
+    if n < 10:
+        return []
+    low = sc.min(-1).astype(np.float32)                  # 白色笔画在三个通道里都亮
+    hp = np.clip(low - _blur(low, 7), 0, None)[:, 8:40]
+    k = int(np.clip(round(3.0 / max(float(np.median(np.diff(ts))), .05)), 4, 14))
+    sim = np.ones(n)
+    for x0, x1 in ((26, 62), (300, 336)):                # 左边比分、右边比分
+        q = hp[:, :, x0:x1].reshape(n, -1)
+        q = q - q.mean(1, keepdims=True)
+        q /= np.linalg.norm(q, axis=1, keepdims=True) + 1e-3
+        for i in range(k, n - 3):
+            a, b = np.median(q[i - k:i], 0), np.median(q[i:i + k], 0)
+            sim[i] = min(sim[i], float((a * b).sum() /
+                                       (np.linalg.norm(a) * np.linalg.norm(b) + 1e-6)))
+    out, i = [], 0
+    while i < n:
+        if sim[i] < .78:
+            j = i
+            while j + 1 < n and sim[j + 1] < .78:
+                j += 1
+            out.append(float(ts[i + int(sim[i:j + 1].argmin())]))
+            i = j
+        i += 1
+    return out
+
+
+def split_rounds(kills, changes):
+    """把击杀按回合分组。比分变了以后 9 秒内的击杀仍算上一回合。"""
+    if not kills:
+        return []
+    groups = [[kills[0]]]
+    for a, b in zip(kills, kills[1:]):
+        if b - a > 100 or any(a - 3 < c and b > c + 9 for c in changes):
+            groups.append([])
+        groups[-1].append(b)
+    return groups
+
+
+def hint(name):
+    """从名字里看这个片段应该有几杀：5k / ace / 1v4"""
+    n = name.lower()
+    m = re.findall(r"(\d)k\b", n)
+    if m:
+        return max(int(x) for x in m)
+    if re.search(r"\bace\b", n):
+        return 5
+    m = re.findall(r"1v(\d)", n)
+    return int(m[-1]) if m else None
+
+
+def choose(groups, want, named=True):
+    """名字写了几杀 -> 找够数的那一回合；没写几杀 -> 最后有击杀的那一回合；
+    没改过名的录像 -> 击杀最多的那一回合。相同取更靠后的。"""
+    if not groups:
+        return []
+    if named and not want:
+        return groups[-1]
+    best = None
+    for g in groups:
+        n = min(len(g), want) if want else len(g)
+        if best is None or n >= best[0]:
+            best = (n, g)
+    return best[1]

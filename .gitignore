@@ -8,6 +8,9 @@
 *.list.txt
 _check/
 _tmp/
+_valorant_clips_tmp/
+_scan/
+_run/
 Highlights/
 
 # Local private overrides (e.g. personal skip words)

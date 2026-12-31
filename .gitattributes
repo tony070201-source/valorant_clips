@@ -1,0 +1,2 @@
+# Windows batch files need CRLF, or jumping to labels can fail
+*.bat text eol=crlf
