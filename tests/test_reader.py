@@ -6,14 +6,14 @@ import numpy as np
 import pytest
 
 import fake
-from clipper import highlights, reader
+from clipper import reader
 
 EXPECT = [6.0, 7.5, 12.0, 26.0, 28.0]
 
 
 def read(path):
     info, seen = reader.probe(path), []
-    res = reader.read(path, info, reader.CUT, lambda t, img: seen.append(t))
+    res = reader.read(path, info, reader.SCAN, lambda t, img: seen.append(t))
     return info, res, sorted(seen)
 
 
@@ -30,13 +30,13 @@ def test_healthy_recording_is_read_completely(match):
     assert len(res.steps) == 1                        # 一次就读完，没有走弯路
 
 
-def test_damaged_start_is_skipped_and_the_rest_is_read(damaged):
+def test_damaged_start_is_skipped_and_the_rest_is_read(damaged, place):
     info, res, seen = read(damaged)
     assert 4.0 <= res.start <= 5.3
     assert res.holes == [] and min(res.keys) >= res.start
-    _, _, kills, changes = highlights.analyse(damaged)
-    close([k.time for k in kills], EXPECT)
-    close(changes, [15.0])
+    r, kills = place.examine(damaged)
+    close(kills, EXPECT)
+    close(r["changes"], [15.0])
 
 
 def test_readable_islands_inside_the_damage_are_not_trusted(match, tmp_path):
@@ -87,23 +87,23 @@ def test_reports_what_could_not_be_read(match, monkeypatch):
     assert res.holes[0][0] <= 10 and res.holes[0][1] >= 14
 
 
-def test_few_keyframes(tmp_path):
+def test_few_keyframes(tmp_path, place):
     """十秒才有一个关键帧：中间要完整解码补上"""
     p = fake.recording(str(tmp_path / "Valorant 2026.02.01 sparse 2k.mp4"), 20, [5.0, 11.0], gop=10)
     info, res, seen = read(p)
     assert len(res.keys) == 2 and res.holes == []
     assert np.diff(seen).max() <= reader.MAX_GAP
-    close([k.time for k in highlights.analyse(p)[2]], [5.0, 11.0])
+    close(place.examine(p)[1], [5.0, 11.0])
 
 
-def test_av1(tmp_path):
+def test_av1(tmp_path, place):
     try:
         p = fake.recording(str(tmp_path / "Valorant 2026.02.02 av1 1k.mp4"), 10, [5.0], codec="libsvtav1")
     except AssertionError as e:
         pytest.skip("这个 ffmpeg 不能生成 AV1：%s" % e)
     info, res, _ = read(p)
     assert info["codec"] == "av1" and res.holes == []
-    close([k.time for k in highlights.analyse(p)[2]], [5.0])
+    close(place.examine(p)[1], [5.0])
 
 
 def test_broken_pictures():

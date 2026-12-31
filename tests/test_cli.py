@@ -1,0 +1,158 @@
+# -*- coding: utf-8 -*-
+"""整个程序：双击以后从头跑到尾。"""
+import csv
+import hashlib
+import os
+import shutil
+import sys
+
+import pytest
+
+import fake
+from clipper import cli, files
+from clipper.highlights import Result
+
+
+def md5(folder):
+    out = {}
+    for n in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, n), "rb") as f:
+            out[n] = hashlib.md5(f.read()).hexdigest()
+    return out
+
+
+@pytest.fixture
+def home(tmp_path, match, monkeypatch):
+    """录像文件夹：改过名的、没改过名的（一个有 3 杀，一个只有一枪爆头，一个什么都没有）、朋友的"""
+    val = tmp_path / "captures" / "Valorant"
+    os.makedirs(val)
+    shutil.copy(match, val)
+    shutil.copy(match, val / "VALORANT   2026-01-02 10-00-00.mp4")
+    shutil.copy(match, val / "Valorant 2026.01.02 teammate 4k.mp4")
+    how = dict(gun="sheriff", headshot=True)
+    fake.recording(str(val / "Valorant 2026.01.03 - 10.00.00.01.mp4"), 14, [7.0], shots=[6.875], **how)
+    fake.recording(str(val / "Valorant 2026.01.04 - 10.00.00.01.mp4"), 14, [7.0], shots=[6.75, 6.875], **how)
+    (val / "Valorant 2026.01.05 - 10.00.00.01.mp4").write_bytes(b"\0" * 5000)       # 坏掉的文件
+    for f in tmp_path.rglob("*.png"):
+        f.unlink()
+    monkeypatch.setattr(cli, "RESERVE_GB", 0)
+    monkeypatch.setattr(files, "CONFIG", str(tmp_path / "local_config.json"))
+    files.remember(store=str(tmp_path / "_scan"))
+    return tmp_path
+
+
+def start(monkeypatch, home, *flags, answers=()):
+    answers = list(answers)
+    monkeypatch.setattr("builtins.input", lambda *_: answers.pop(0))
+    monkeypatch.setattr(sys, "argv", ["x", str(home / "captures")] + list(flags))
+    cli.main()
+    assert answers == []
+    out, rows = home / "captures" / "Highlights", {}
+    if not out.exists():
+        return [], rows
+    if os.path.exists(out / "_check" / "report.csv"):
+        with open(out / "_check" / "report.csv", encoding="utf-8-sig", newline="") as f:
+            rows = {r["片段"]: r for r in csv.DictReader(f)}
+    return sorted(n for n in os.listdir(out) if n.endswith(".mp4")), rows
+
+
+def test_everything(home, monkeypatch, capsys):
+    val = str(home / "captures" / "Valorant")
+    before = md5(val)
+    clips, rows = start(monkeypatch, home, "--all")
+    assert clips == ["VALORANT   2026-01-02 10-00-00 - 3k.mp4",
+                     "Valorant 2026.01.01 jett 3k - highlight.mp4",
+                     "Valorant 2026.01.03 - 10.00.00.01 - 1tap.mp4"]
+    assert {n: r["结果"] for n, r in rows.items()} == {
+        "VALORANT   2026-01-02 10-00-00": "剪好", "Valorant 2026.01.01 jett 3k": "剪好",
+        "Valorant 2026.01.03 - 10.00.00.01": "剪好", "Valorant 2026.01.04 - 10.00.00.01": "没剪",
+        "Valorant 2026.01.05 - 10.00.00.01": "出错"}
+    assert rows["Valorant 2026.01.03 - 10.00.00.01"]["秒"] == "5"       # 只有一杀的剪得很短
+    assert md5(val) == before                                           # 原片都没动
+    assert not os.path.exists(home / "_valorant_clips_tmp")
+    said = capsys.readouterr().out
+    assert "要剪 3 个" in said and "朋友的 1 个没剪" in said
+    assert "要剪 3 个" in (home / "_scan" / "log.txt").read_text(encoding="utf-8")
+    # 再双击一次：剪好的不会重剪，清单里还是每个录像一行
+    kept = md5(str(home / "captures" / "Highlights" / "_check"))
+    again, rows2 = start(monkeypatch, home, "--all")
+    assert again == clips and rows2 == rows
+    assert kept.keys() == md5(str(home / "captures" / "Highlights" / "_check")).keys()
+
+
+def test_asks_what_to_cut(home, monkeypatch):
+    clips, _ = start(monkeypatch, home, answers=["1"])
+    assert clips == ["Valorant 2026.01.01 jett 3k - highlight.mp4"]
+    clips, _ = start(monkeypatch, home, answers=["", "五秒", "5", "", ""])      # 3 杀要在 5 秒之内：这个是 6 秒
+    assert [n for n in clips if "3k.mp4" in n] == [] and len(clips) == 2
+    assert files.settings()["many_seconds"] == 5                        # 记住了，下次直接回车
+    assert files.settings()["flick_degrees"] == files.DEFAULTS["flick_degrees"]
+
+
+def test_a_second_window_waits_for_the_first(home, monkeypatch, capsys):
+    os.makedirs(home / "_scan")
+    first = files.only_one(str(home / "_scan" / "running.lock"))
+    clips, _ = start(monkeypatch, home, "--named")
+    assert clips == [] and "已经有一个窗口在跑" in capsys.readouterr().out
+    first.close()
+    clips, _ = start(monkeypatch, home, "--named")
+    assert len(clips) == 1
+
+
+def test_scan_only(home, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["x", str(home / "captures"), "--scan"])
+    cli.main()
+    assert len([n for n in os.listdir(home / "_scan") if n.endswith(".zip")]) == 4
+    assert os.listdir(home / "captures") == ["Valorant"]
+
+
+def test_stops_when_the_disk_is_almost_full(home, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "RESERVE_GB", 10 ** 6)
+    clips, rows = start(monkeypatch, home, "--named")
+    said = capsys.readouterr().out
+    assert clips == [] and rows == {} and "放不下全部" in said and "还有 1 个没剪" in said
+
+
+def test_an_error_does_not_stop_the_others():
+    got = dict(cli.together(int, [("a", "1"), ("b", "x"), ("c", "3")], workers=2))
+    assert got["a"] == 1 and got["c"] == 3 and isinstance(got["b"], cli.Failed) and "x" in got["b"]
+
+
+def test_goes_on_after_a_process_dies():
+    jobs = [("a", "1"), ("b", "__import__('os')._exit(1)")] + [("c%d" % i, str(i)) for i in range(9)]
+    got = dict(cli.together(eval, jobs, workers=2))
+    assert set(got) == {name for name, _ in jobs} and isinstance(got["b"], cli.Failed)
+    assert got["c8"] == 8
+
+
+def test_starts_nothing_new_once_told_to_stop():
+    done = []
+    for name, _ in cli.together(int, [(str(i), str(i)) for i in range(20)], lambda: len(done) >= 3, workers=2):
+        done.append(name)
+    assert 3 <= len(done) <= 6
+
+
+def test_the_list_is_updated_not_repeated(tmp_path):
+    p = str(tmp_path / "report.csv")
+    r = cli.Report(p)
+    r.put("a", Result("出错", note="坏了"))
+    r.put("b", Result("剪好", 3, 20.0, 1.234, "好"))
+    assert r.write()
+    r = cli.Report(p)
+    r.put("a", Result("剪好", 4))
+    r.put("b", Result("已有"))
+    assert r.write()
+    with open(p, encoding="utf-8-sig", newline="") as f:
+        assert list(csv.reader(f))[1:] == [["a", "剪好", "4", "0", "0.00", ""], ["b", "剪好", "3", "20", "1.23", "好"]]
+
+
+def test_a_list_opened_in_excel_can_wait(tmp_path, monkeypatch):
+    r = cli.Report(str(tmp_path / "report.csv"))
+    r.put("a", Result("剪好", 3))
+
+    def busy(*args, **kw):
+        raise PermissionError(13, "被别的软件占着")
+    with monkeypatch.context() as m:
+        m.setattr(files, "patiently", busy)
+        assert not r.write()
+    assert r.write() and os.path.exists(r.path)

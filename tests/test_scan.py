@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""扫描：一个录像只读一遍，认出来的结果存下来以后直接用。"""
+import json
+import os
+
+import numpy as np
+import pytest
+
+import fake
+from clipper import cutter, files, scan
+from clipper.killfeed import Kill
+from clipper.moves import Move
+
+
+@pytest.fixture(scope="module")
+def tap(tmp_path_factory):
+    """16 秒：第 5 秒和第 11 秒各一杀，都是爆头；第一杀只开了一枪，第二杀连开三枪"""
+    d = tmp_path_factory.mktemp("tap")
+    return fake.recording(str(d / "Valorant 2026.01.04 - 10.00.00.01.mp4"), 16, [5.0, 11.0], gun="vandal",
+                          headshot=True, shots=[4.875, 10.625, 10.75, 10.875])
+
+
+def test_how_each_kill_was_made(tap, place):
+    r, did = scan.load(tap, place.store, place.work)
+    kills = [scan.unpack(k) for k in r["kills"]]
+    assert did == "读了一遍原片" and len(kills) == 2
+    assert all(k.gun == "vandal" and k.headshot and not k.wall for k in kills)
+    assert [k.move.fired for k in kills] == [1, 3]
+    assert np.allclose([k.move.shot for k in kills], [4.875, 10.875], atol=.07)
+    assert max(k.move.degrees for k in kills) < 5
+    assert os.listdir(place.work) == []
+
+
+def test_saved_results_are_used_again(tap, place, monkeypatch):
+    first, _ = scan.load(tap, place.store, place.work, keep=True)
+    assert sorted(os.listdir(place.store)) == [scan.stem(tap) + e for e in (".json", ".zip")]
+    monkeypatch.setattr(scan, "watch", None)                  # 从这里起再去读原片就会报错
+    assert scan.load(tap, place.store, place.work) == (first, "用存好的结果")
+    monkeypatch.setattr(scan, "RECOGNISER", scan.RECOGNISER + 1)
+    again, did = scan.load(tap, place.store, place.work)      # 识别办法变了：用留着的小图重新认
+    assert did == "从扫描的小图里认" and again["kills"] == first["kills"]
+    assert scan.load(tap, place.store, place.work)[1] == "用存好的结果"
+
+
+def test_another_recording_with_the_same_name_is_read_again(tap, place):
+    with open(os.path.join(place.store, scan.stem(tap) + ".json"), "w", encoding="utf-8") as f:
+        json.dump(dict(recogniser=scan.RECOGNISER, size=1), f)
+    assert scan.load(tap, place.store, place.work)[1] == "读了一遍原片"
+
+
+def test_whole_matches_are_left_alone(tap, place, monkeypatch):
+    monkeypatch.setattr(scan, "MAX_MINUTES", .1)
+    with pytest.raises(scan.TooLong):
+        scan.load(tap, place.store, place.work)
+    assert os.listdir(place.store) == [] and os.listdir(place.work) == []
+
+
+def test_a_kill_survives_being_saved():
+    k = Kill(5.123456, 4.9, 9.8, 3, True, False, "sheriff", True, False, (300.0, 512.5))
+    k.move = Move(5.0, 1, 33.3333, .1, 420.0)
+    back = scan.unpack(json.loads(json.dumps(scan.pack(k))))
+    assert (back.t, back.number, back.ult, back.gun, back.headshot) == (5.123, 3, True, "sheriff", True)
+    assert tuple(back.place) == k.place and back.move.degrees == 33.333 and back.move.fired == 1
+    assert scan.unpack(scan.pack(Kill(1.0))).move is None
+
+
+def test_old_scans_with_a_damaged_start():
+    """早先的扫描把坏掉的开头里偶尔解出来的一小截也算进去了，要跳过"""
+    keys = [0.0, .5, 1.0] + [9.0 + i / 2 for i in range(40)]
+    meta = dict(version=2, keys=keys, start=0.0, info=dict(codec="h264"))
+    assert scan.trusted(meta) == 9.0
+    assert scan.trusted(dict(meta, version=3)) == 0.0
+    assert scan.trusted(dict(meta, keys=[i / 2 for i in range(40)])) == 0.0
+
+
+def test_only_the_seconds_around_kills_are_kept():
+    a, b = [Kill(5.0, 4.75), Kill(6.0, 5.75)], [Kill(20.0, 19.75)]
+    assert scan.windows(a + b, 0.0, 20.2) == [[4.75 - scan.BEFORE + .25, 6.5], [19.75 - scan.BEFORE + .25, 20.2]]
+
+
+def test_the_example_shows_the_defaults():
+    with open(os.path.join(files.ROOT, "local_config.example.json"), encoding="utf-8") as f:
+        example = json.load(f)
+    assert example.pop("timing") == cutter.TIMING
+    assert dict(example, captures=None, timing={}) == files.DEFAULTS
+
+
+def test_answers_are_remembered(tmp_path, monkeypatch):
+    monkeypatch.setattr(files, "CONFIG", str(tmp_path / "local_config.json"))
+    assert files.settings() == files.DEFAULTS
+    files.remember(flick_degrees=30.0)
+    files.remember(captures="D:/录像")
+    assert files.settings() == dict(files.DEFAULTS, flick_degrees=30.0, captures="D:/录像")
+    (tmp_path / "local_config.json").write_text("{'captures': 1}", encoding="utf-8")
+    with pytest.raises(SystemExit, match="写错"):
+        files.settings()

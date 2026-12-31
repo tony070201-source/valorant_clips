@@ -1,38 +1,42 @@
 # -*- coding: utf-8 -*-
-"""扫描：每个录像只读一遍，存一份约 10 MB 的小数据，之后改识别办法就不用再读原片。
+"""扫描：每个录像只读一遍，把有用的画面缩小存下来，再从里面认击杀。
 
-每个录像一个 zip：
-  info.json     录像信息、关键帧、每张小图的时间、哪里没读到、自己的每次击杀
+扫描一个录像得到：
+  info.json     录像信息、关键帧、每张小图的时间、哪里没读到
   sheet.mp4     整段录像每零点几秒一张的小图（击杀提示、比分、子弹数、缩小的整屏）
   kill_NN.mp4   每次击杀前后约 2.4 秒，每秒 60 张（看有没有甩枪、开了几枪）
-这些只留在自己电脑上：输出文件夹里会放一个 .gitignore，不会被提交到仓库。
-原片只读，不会改动。能随时关掉，下次接着扫。
+从这些小图里认出来的结果再存成一个很小的 json。以后想改秒数、改标准，直接用它重新剪，不用再读原片。
+用 --scan 时连小图一起留着（每个录像约 10 MB），以后识别办法改进了也不用再读原片。
+这些只留在自己电脑上，不会被提交到仓库。原片只读，不会改动。
 """
-import csv
 import json
 import os
 import re
 import shutil
 import subprocess
-import threading
 import time
+import uuid
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 
 import numpy as np
 
-from . import files, reader
-from .ffmpeg import IS_WIN, encoder, run
-from .killfeed import find_rows, follow
-from .rounds import round_changes
+from . import files, moves, reader
+from .ffmpeg import encoder, pictures, run
+from .killfeed import Kill, find_rows, follow
+from .rounds import round_changes, score_digits
 
-VERSION = 3
-MAX_MINUTES = 12          # 比这更长的整场录像先跳过
+VERSION = 3               # 存的东西变了就加一
+RECOGNISER = 1            # 识别办法变了就加一，旧结果会自动重做
+MAX_MINUTES = 90          # 比这更长的不剪，多半不是一场比赛
 BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
-WORKERS = min(8, max(3, (os.cpu_count() or 4) * 3 // 4))    # 同时扫几个，把显卡和 CPU 都用满
-RESERVE_GB = 20           # 磁盘至少留这么多空间
 
 
+class TooLong(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------- 读原片
 def windows(kills, start, end):
     """把每次击杀前后的时间段连起来"""
     out = []
@@ -66,140 +70,158 @@ def save_window(path, info, a, b, dst):
     return dict(a=round(a, 4), b=round(b, 4), n=0, how="失败", log=err.strip()[-300:])
 
 
-def scan_one(path, work):
-    """扫一个录像，结果写进 work 文件夹。返回要存成 info.json 的内容"""
-    t0 = time.monotonic()
-    st = os.stat(path)
+def watch(path, folder):
+    """把一个录像读一遍，小图存进 folder"""
+    t0, st = time.monotonic(), os.stat(path)
     info = reader.probe(path)
-    out = dict(version=VERSION, name=os.path.splitext(os.path.basename(path))[0], size=st.st_size,
-               mtime=int(st.st_mtime), info=info)
     if info["dur"] > MAX_MINUTES * 60:
-        out["skip"] = "录像有 %d 分钟，太长，先跳过" % (info["dur"] / 60)
-        return out
-    size = reader.SCAN[:2]
-    enc = encoder(size, os.path.join(work, "sheet.mp4"), 23)
-    times, rows, score, bad = [], [], [], []
+        raise TooLong("录像有 %d 分钟，太长了，这个要单独处理" % (info["dur"] / 60))
+    enc = encoder(reader.SCAN[:2], os.path.join(folder, "sheet.mp4"), 23)
+    times, rows = [], []
 
     def sink(t, img):
         enc.stdin.write(img.tobytes())
         times.append(t)
-        rows.append(find_rows(reader.part(img, reader.SCAN, "feed")))
-        score.append(reader.part(img, reader.SCAN, "score").copy())
-        bad.append(reader.broken(reader.part(img, reader.SCAN, "full")))
+        bad = reader.broken(reader.part(img, reader.SCAN, "full"))
+        rows.append([] if bad else find_rows(reader.part(img, reader.SCAN, "feed")))
     try:
         res = reader.read(path, info, reader.SCAN, sink)
     finally:
         enc.stdin.close()
         enc.wait()
-    t1 = time.monotonic()
+    if not times:
+        last = res.steps[-1]["log"][-1:] if res.steps else []
+        raise RuntimeError("解码失败：%s" % (last[0] if last else "整段都没有完好的画面"))
     order = np.argsort(times)
-    ts = [times[i] for i in order]
-    seen = [[] if bad[i] else rows[i] for i in order]
-    kills = follow(ts, seen)
-    changes = round_changes(np.array(ts), np.array([score[i] for i in order])) if len(ts) > 9 else []
+    kills = follow([times[i] for i in order], [rows[i] for i in order])
     clips = []
     for i, (a, b) in enumerate(windows(kills, res.start, info["end"])):
         name = "kill_%02d.mp4" % i
-        clips.append(dict(file=name, **save_window(path, info, a, b, os.path.join(work, name))))
-    out.update(start=round(res.start, 3), times=[round(t, 4) for t in times],
-               broken=[i for i, x in enumerate(bad) if x], holes=res.holes, damaged=res.damaged,
-               steps=res.steps,
-               keys=[round(float(x), 5) for x in res.keys], dts=[round(float(x), 5) for x in res.dts],
-               kills=[dict(t=round(k.t, 3), before=round(k.before, 3), last=round(k.last, 3),
-                           number=k.number, ult=k.ult, early=k.early) for k in kills],
-               changes=[round(c, 2) for c in changes], clips=clips,
-               sec=[round(t1 - t0, 1), round(time.monotonic() - t1, 1)])
+        clips.append(dict(file=name, **save_window(path, info, a, b, os.path.join(folder, name))))
+    meta = dict(version=VERSION, name=stem(path), size=st.st_size, mtime=int(st.st_mtime), info=info,
+                start=round(res.start, 3), times=[round(t, 4) for t in times], holes=res.holes,
+                damaged=res.damaged, steps=res.steps, keys=[round(float(x), 5) for x in res.keys],
+                dts=[round(float(x), 5) for x in res.dts], clips=clips, sec=round(time.monotonic() - t0, 1))
+    write_json(meta, os.path.join(folder, "info.json"))
+
+
+# ---------------------------------------------------------------- 从小图里认
+def trusted(meta):
+    """能用的画面从几秒开始。
+
+    版本 1、2 的扫描还不知道：开头坏掉的那段里偶尔夹着一小截解得出来的，其实是很久以后的画面。
+    所以从第一截连着 5 秒以上都有关键帧的地方算起。版本 3 起读的时候就已经排除了。"""
+    keys, start = np.array(meta["keys"]), meta["start"]
+    if meta["version"] >= 3 or meta["info"]["codec"] != "h264" or len(keys) < 8 or \
+            np.median(np.diff(keys)) > reader.MAX_GAP:
+        return start
+    i = 0
+    while True:
+        e = i
+        while e + 1 < len(keys) and keys[e + 1] - keys[e] <= 1.0:
+            e += 1
+        if e + 1 == len(keys) or keys[e] - keys[i] >= reader.ISLAND or keys[e + 1] > 80:
+            return start
+        i = e + 1
+        start = max(start, float(keys[i]))
+
+
+def recognise(folder):
+    """从扫描存下来的小图里，认出自己的每次击杀、是怎么打的、比分什么时候变"""
+    with open(os.path.join(folder, "info.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    start, times, rows, score = trusted(meta), meta["times"], [], []
+    for img in pictures(os.path.join(folder, "sheet.mp4"), reader.SCAN[:2]):
+        bad = reader.broken(reader.part(img, reader.SCAN, "full"))
+        rows.append([] if bad else find_rows(reader.part(img, reader.SCAN, "feed")))
+        score.append(score_digits(reader.part(img, reader.SCAN, "score")))
+    order = [i for i in np.argsort(times, kind="stable") if times[i] >= start - .01 and i < len(rows)]
+    ts = np.array([times[i] for i in order])
+    kills = follow(ts, [rows[i] for i in order])
+    changes = round_changes(ts, [score[i] for i in order])
+    for c in meta["clips"]:
+        mine = [k for k in kills if not k.early and c["n"] > 30 and c["a"] <= k.t <= c["b"] + .12]
+        recent = deque(maxlen=int(60 * (BEFORE + AFTER)))    # 几杀连着时一段会很长，只留最近两秒多
+        for i, img in enumerate(pictures(os.path.join(folder, c["file"]), reader.KILL[:2]) if mine else ()):
+            recent.append((c["a"] + i / 60.0, img))
+            while mine and recent[-1][0] > mine[0].t + .32:
+                k = mine.pop(0)
+                k.move = moves.study(*zip(*recent), k)
+        for k in mine if recent else ():
+            k.move = moves.study(*zip(*recent), k)
+    return dict(recogniser=RECOGNISER, name=meta["name"], size=meta["size"], info=meta["info"],
+                start=round(start, 3), holes=meta["holes"], damaged=meta.get("damaged") or [],
+                keys=meta["keys"], dts=meta["dts"], changes=[round(c, 2) for c in changes],
+                kills=[pack(k) for k in kills])
+
+
+def pack(k):
+    """击杀变成能存进 json 的样子"""
+    out = {n: getattr(k, n) for n in k.__slots__ if n != "move"}
+    out.update({n: round(float(out[n]), 3) for n in ("t", "before", "last")}, place=[float(x) for x in k.place])
+    if k.move:
+        out["move"] = {n: round(float(v), 3) for n, v in k.move._asdict().items()}
     return out
 
 
-def first_ones(base):
-    """上次没剪成的先扫，好早点知道修好了没有"""
+def unpack(d):
+    d = dict(d)
+    move = d.pop("move", None)
+    k = Kill(**d)
+    k.move = moves.Move(**move) if move else None
+    return k
+
+
+# ---------------------------------------------------------------- 存和取
+def stem(path):
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+def save(dst, write):
+    """先写到旁边的临时文件里，写完整了再改名，中途关掉也不会留下半个。write(路径) 负责写"""
+    write(dst + ".part")
+    files.move(dst + ".part", dst)
+
+
+def write_json(data, dst):
+    with open(dst, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+
+
+def zip_up(folder, dst):
+    with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
+        for n in sorted(os.listdir(folder)):
+            z.write(os.path.join(folder, n), n)
+
+
+def load(path, store, work, keep=False):
+    """一个录像的识别结果。存过就直接用；有扫描的小图就从里面认；都没有才去读原片。
+    keep：把小图也打包留在 store 里。返回 (结果, 这次做了什么)"""
+    name, size = stem(path), os.path.getsize(path)
+    saved, packed = os.path.join(store, name + ".json"), os.path.join(store, name + ".zip")
+    have = os.path.exists(packed)
+    if os.path.exists(saved) and (have or not keep):
+        with open(saved, encoding="utf-8") as f:
+            r = json.load(f)
+        if r.get("recogniser") == RECOGNISER and r["size"] == size:
+            return r, "用存好的结果"
+    tmp = os.path.join(work, uuid.uuid4().hex)
+    os.makedirs(tmp)
     try:
-        with open(os.path.join(base, "Highlights", "_check", "report.csv"), encoding="utf-8-sig") as f:
-            return {r[0] for r in csv.reader(f) if len(r) > 1 and r[1] in ("出错", "没剪")}
-    except OSError:
-        return set()
-
-
-def main(base, dst=None):
-    dst = os.path.abspath(dst or os.path.join(files.ROOT, "_scan"))
-    named, unnamed, friends = files.collect(base, files.settings()["skip_words"])
-    todo = named + unnamed
-    if not todo:
-        print("在 %s 里没找到 Valorant 录像。" % base)
-        return
-    work = os.path.join(dst, "work")
-    os.makedirs(work, exist_ok=True)
-    with open(os.path.join(dst, ".gitignore"), "w") as f:
-        f.write("*\n")
-    urgent = first_ones(base)
-
-    def stem(p):
-        return os.path.splitext(os.path.basename(p))[0]
-    todo.sort(key=lambda p: stem(p) not in urgent)
-    left = [p for p in todo if not os.path.exists(os.path.join(dst, stem(p) + ".zip"))]
-    print("扫描 Valorant 录像（只读，不会改动原片）\n")
-    print("  改过名的 %d 个，没改过名的 %d 个，朋友的 %d 个不扫。" % (len(named), len(unnamed), len(friends)))
-    print("  已经扫过 %d 个，这次扫 %d 个。" % (len(todo) - len(left), len(left)))
-    print("  结果存在 %s\n" % dst)
-    print("窗口最小化就行。想停就直接关掉，下次双击会接着扫。\n", flush=True)
-    if IS_WIN:
-        try:                                               # 跑的时候别让电脑睡眠，结束自动恢复
-            import ctypes
-            ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
-        except Exception:
-            pass
-    lock, t0, count, stop = threading.Lock(), time.monotonic(), [0, 0], threading.Event()
-
-    def say(line):
-        print(line, flush=True)
-        with open(os.path.join(dst, "log.txt"), "a", encoding="utf-8") as f:
-            f.write(time.strftime("%m-%d %H:%M:%S ") + line + "\n")
-
-    def job(i_path):
-        i, path = i_path
-        if stop.is_set():
-            return
-        if shutil.disk_usage(dst).free < RESERVE_GB * 1e9:
-            stop.set()
-            say("磁盘剩余不到 %d GB，先停在这里。" % RESERVE_GB)
-            return
-        name, tmp = stem(path), os.path.join(work, "%04d" % i)
+        did = "从扫描的小图里认"
+        if have:
+            with zipfile.ZipFile(packed) as z:
+                z.extractall(tmp)
+            with open(os.path.join(tmp, "info.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+            have = meta["size"] == size and "skip" not in meta
+        if not have:
+            did = "读了一遍原片"
+            watch(path, tmp)
+            if keep:
+                save(packed, lambda dst: zip_up(tmp, dst))
+        r = recognise(tmp)
+        save(saved, lambda dst: write_json(r, dst))
+        return r, did
+    finally:
         shutil.rmtree(tmp, ignore_errors=True)
-        os.makedirs(tmp, exist_ok=True)
-        try:
-            r = scan_one(path, tmp)
-            with open(os.path.join(tmp, "info.json"), "w", encoding="utf-8") as f:
-                json.dump(r, f, ensure_ascii=False)
-            pack = os.path.join(work, "%04d.zip" % i)
-            with zipfile.ZipFile(pack, "w", zipfile.ZIP_STORED) as z:
-                for n in sorted(os.listdir(tmp)):
-                    z.write(os.path.join(tmp, n), n)
-            files.move(pack, os.path.join(dst, name + ".zip"))
-            if "skip" in r:
-                note = r["skip"]
-            else:
-                lost = sum(b - a for a, b in r["holes"])
-                note = "读到 %d 张图，自己击杀 %d 次，用时 %d 秒" % (len(r["times"]), len(r["kills"]), sum(r["sec"]))
-                if r["start"] > 1:
-                    note += "；开头 %.0f 秒是坏的" % r["start"]
-                for a, b in r["damaged"]:
-                    note += "；%d:%02d-%d:%02d 是坏的" % (a // 60, a % 60, b // 60, b % 60)
-                if lost >= 1:
-                    note += "；有 %.0f 秒没读到" % lost
-        except Exception as e:
-            note = "出错：" + str(e).replace("\n", " ")[:300]
-            count[1] += 1
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-        with lock:
-            count[0] += 1
-            n, rest = count[0], len(left) - count[0]
-            eta = (time.monotonic() - t0) / n * rest / 60
-            say("[%d/%d] %s  %s%s" % (n, len(left), name, note,
-                                      "（还剩约 %d 分钟）" % (eta + 1) if n >= 4 and rest else ""))
-
-    with ThreadPoolExecutor(WORKERS) as pool:
-        list(pool.map(job, enumerate(left)))
-    shutil.rmtree(work, ignore_errors=True)
-    say("扫描结束，用时 %d 分钟，出错 %d 个。" % ((time.monotonic() - t0) / 60 + 1, count[1]))

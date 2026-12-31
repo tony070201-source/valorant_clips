@@ -8,6 +8,7 @@ import subprocess
 import numpy as np
 
 from clipper import ffmpeg, killfeed
+from clipper.shapes import SHAPES
 
 YELLOW, TEAL, RED = (232, 216, 96), (60, 180, 160), (255, 92, 84)
 SHOWN = 4.75         # 一条击杀提示在屏幕上停几秒
@@ -27,8 +28,16 @@ def _png(path, rgba):
         rgba.astype(np.uint8).tobytes())
 
 
-def feed_row(seed, mine=True, number=0, assist=False, ult=False, smear=False):
-    """一行击杀提示，34 像素高（1080p）：第几杀、头像、青绿色的一半、红色的一半、对方头像。
+def stamp(img, shape, right, top):
+    """在 img 上画一个白色小图案（shapes.txt 里的是一半大小，放大两倍画），右边在 right"""
+    a = np.kron(shape, np.ones((2, 2)))[..., None]
+    at = img[top:top + a.shape[0], right - a.shape[1]:right, :3]
+    at += (255 - at) * a
+
+
+def feed_row(seed, mine=True, number=0, assist=False, ult=False, smear=False, gun="", headshot=False,
+             wall=False):
+    """一行击杀提示，34 像素高（1080p）：第几杀、头像、武器、青绿色的一半、红色的一半、对方头像。
 
     seed 决定对方是谁；number 是标在头像左边的本回合第几杀，从 3 开始；assist 是队友杀的、我助攻；
     ult 是对方正开着复活类大招，交界旁边有个顶天立地的圆圈；
@@ -50,6 +59,15 @@ def feed_row(seed, mine=True, number=0, assist=False, ult=False, smear=False):
     else:
         a[4:30, 6:50, :3] = 90
         a[4:14, 10:46, :3] = YELLOW                                 # 队友的角色是黄头发
+    at = 250 - 8
+    for name, there in (("headshot", headshot), ("wall", wall)):    # 交界左边依次是爆头、穿墙、武器
+        if there:
+            shape = dict(SHAPES["icon"])[name]
+            stamp(a, shape, at, 17 - shape.shape[0])
+            at -= 34
+    if gun:
+        shape = dict(SHAPES["gun"])[gun]
+        stamp(a, shape, at, 17 - shape.shape[0])
     if smear:
         a[:2, :, :3] = a[32:, :, :3] = (150, 170, 110)
     if ult:
@@ -82,6 +100,16 @@ def feed(rows, seed=0, stats=False):
     return out.astype(np.uint8)
 
 
+def ammo(n):
+    """屏幕下方的子弹数那一块，160 x 60"""
+    a, right = np.full((60, 160, 3), 70.0), 84
+    for d in reversed(str(n)):
+        one = d == "1"                                     # 1 比别的数字窄
+        stamp(a, dict(SHAPES["digit"])[d], right + 2 - 6 * one, 12)
+        right -= 30 if one else 24
+    return a
+
+
 def digit(n):
     """一个比分数字，30 x 24 像素"""
     on = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg"][n]
@@ -93,8 +121,10 @@ def digit(n):
     return a
 
 
-def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16):
-    """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分)]"""
+def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16,
+              shots=(), **how):
+    """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分)]；
+    shots: 什么时候开了一枪；how: 用什么打的，见 feed_row"""
     work = os.path.dirname(path)
     args, chain, last, n = [], [], "base", 0
     events = sorted([(t, True) for t in kills] + [(t, False) for t in others])
@@ -110,7 +140,7 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
     for i, (t, mine) in enumerate(events):       # 前面的消失以后，后面的往上顶
         begin = max(s for s, _ in scores if s <= t)
         nth = sum(1 for u in kills if begin <= u <= t)
-        row_img = feed_row(100 + i, mine, nth if mine and nth >= 3 else 0)
+        row_img = feed_row(100 + i, mine, nth if mine and nth >= 3 else 0, **how)
         marks = sorted({t, t + SHOWN} | {u + SHOWN for u, _ in events[:i] if t < u + SHOWN < t + SHOWN})
         for a, b in zip(marks, marks[1:]):
             above = sum(1 for u, _ in events[:i] if u + SHOWN > a + 1e-6)
@@ -118,6 +148,10 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
     for (t, s), nxt in zip(scores, list(scores[1:]) + [(seconds + 1, 0)]):
         put(digit(s), 812, 38, t, nxt[0])
         put(digit(1), 1088, 38, t, nxt[0])
+    marks = [0.0] + sorted(shots) + [seconds + 1]
+    for i, (a, b) in enumerate(zip(marks, marks[1:])):
+        if shots:
+            put(np.dstack([ammo(25 - i), np.full((60, 160), 255)]), 1240, 994, a, b)
     g = max(1, int(round(gop * fps)))
     speed = ["-preset", "ultrafast", "-crf", "20", "-bf", "0", "-sc_threshold", "0", "-slices", "2"] \
         if codec == "libx264" else ["-preset", "12", "-crf", "40"]

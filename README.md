@@ -8,12 +8,27 @@ Finds your own kills in Valorant recordings and cuts them into highlight clips a
 
 ## How it works
 
-1. Read a picture every 0.25 to 0.6 seconds from the whole recording.
+1. Read a picture every 0.25 to 0.6 seconds from the whole recording, and the two seconds around each kill at 60 per second. This happens once per recording; the result is kept in a small file, so new timing or new rules never mean reading the originals again.
 2. Find your own kills: the rows with a yellow outline in the kill feed, top right. A row stays for 4.75 seconds, moves up and may be hidden for a moment; it still counts once.
 3. Split the kills into rounds. From the third kill of a round on, the game puts III, IV, V… beside your portrait, so the count checks itself. Where there is no number, the score at the top decides.
-4. Pick the best round. A file name such as `4k`, `ace` or `1v4` says how many kills to look for.
-5. Drop the quiet stretches and join the rest at keyframes, without re-encoding.
-6. Read the finished clip once more and reject it if the picture is broken.
+4. Choose what to cut. For a recording you renamed, words such as `4k`, `ace` or `1v4` say how many kills to look for. A recording that still has its automatic name is searched for [highlights](#highlights-in-recordings-without-a-name).
+5. Keep 6 seconds before each kill, 5.5 after it and 6 after the last one. A pause is cut out only if more than 10 seconds of it would be left, so a clip feels continuous. A clip of a single kill takes 5 seconds.
+6. Join the pieces at keyframes, without re-encoding, then read the finished clip once more and reject it if the picture is broken.
+
+## Highlights in recordings without a name
+
+| Highlight | Rule | In my 319 recordings |
+| :-- | :-- | :-- |
+| Three kills or more | in one round | 225 rounds in 214 recordings |
+| Flick | the view turns 20° or more in the third of a second before the shot, at a speed that covers 20° in a tenth of a second, and no more than three bullets are fired | 35 kills |
+| One tap | one bullet and a headshot; sniper rifles, shotguns and knives do not count | 79 kills |
+| Sniper shot | a kill with a sniper rifle; only if you switch it on | 58 kills |
+
+Flicks, one taps and sniper shots are counted outside rounds with three kills, because those are cut as a whole.
+
+File names help to check these rules too. Of the 31 recordings I had named `1tap`, 30 contain one by this rule, and the last one is a kill with the knife. The word `flick` is more a matter of taste: in the 33 recordings named that way the largest turn is anywhere between 2° and 74°, and half of them stay below 16°. The size is therefore a setting.
+
+Looking at the pictures of each kill, all 24 one taps drawn at random and 34 of the 35 flicks were right. In the wrong one somebody ran past right in front of the camera, which looks like a turn.
 
 ## Results
 
@@ -25,6 +40,8 @@ Measured on 160 real recordings, most of them 4K at 120 fps. 117 have a kill cou
 | `v1.1` | Reading and saving | 160 of 160 | 157 of 160 | 93 of 117 (79%) |
 | `v1.2` | Recognising kills and rounds | 160 of 160 | 157 of 160 | 111 of 117 (95%) |
 
+Version 1.3 adds recordings without a name and leaves these numbers as they are.
+
 The three recordings still without kills have none to find: two show the game's replay viewer, which does not mark your own kills, and one has no kill in it. One of those replays is also among the six counts that differ. In the other five, the numbers the game shows agree with the program and not with the file name.
 
 The same check runs on recordings without a telling name. In all 485 recordings the program finds 1,891 kills, and 379 rounds have at least one number from the game. The count agrees with it in 364. Thirteen of the others begin before the readable part of the recording, and two are from one deathmatch.
@@ -35,6 +52,7 @@ The same check runs on recordings without a telling name. In all 485 recordings 
 - **A decoder can stop early without failing.** The first version accepted any result with at least one picture and lost the rest of the recording. Now the keyframes listed in the file are the checklist.
 - **AV1 needs the GPU here.** The bundled Windows ffmpeg has no dav1d, and its CPU decoder returned nothing when asked for keyframes only. The GPU reads 600 keyframes in about 5 seconds.
 - **A kill notice is easier to follow by its place than by its picture.** Its left edge stays within two pixels for as long as it is on screen. Names and portraits look different once a statistics overlay covers them.
+- **Turning the view is easy to measure once the picture is unrolled.** Valorant's horizontal view is fixed at 103°. Projected onto a cylinder, a turn becomes a plain shift, and comparing two pictures gives it to a fraction of a degree without recognising anything in them.
 - **An assist looks almost like a kill.** Your portrait is there with a yellow frame, but the frame is half as high. Checking that both halves of the row are yellow separates the two completely.
 - **Recordings can contain recordings.** Watching an earlier clip in the overlay shows its kill feed again, smaller. A real notice always touches the right edge of the screen.
 - **`-max_error_rate` does not help.** It only changes ffmpeg's exit code. On a file with 92% of its packets damaged, ffmpeg returned the same 50 pictures with and without it.
@@ -42,7 +60,7 @@ The same check runs on recordings without a telling name. In all 485 recordings 
 
 ## Use
 
-On Windows, double-click `make-highlights.bat`. It finds Python by itself and downloads ffmpeg on the first run. Or:
+On Windows, double-click `make-highlights.bat`. It finds Python by itself, downloads ffmpeg on the first run and asks what to cut. It then looks at every recording, says how much it will cut and whether that fits on the disk, and starts. Closing the window is safe; the next start goes on where it stopped. Or:
 
 ```bash
 python valorant_highlights.py [recordings folder] [--named | --all | --scan]
@@ -51,12 +69,25 @@ python valorant_highlights.py [recordings folder] [--named | --all | --scan]
 | Option | Does |
 | :-- | :-- |
 | `--named` | Cut only recordings you have renamed |
-| `--all` | Also cut recordings that still have their automatic name, if a round has three kills or more |
-| `--scan` | Cut nothing; store a small data file per recording, to improve recognition without reading the originals again |
+| `--all` | Also look for highlights in recordings that still have their automatic name |
+| `--scan` | Cut nothing; keep the small pictures too (about 12 MB per recording), to improve recognition later without reading the originals again |
 
-Clips go to `Highlights` inside the recordings folder, with a contact sheet per clip and `report.csv` in `Highlights/_check`.
+Clips go to `Highlights` inside the recordings folder, with a contact sheet per clip and `report.csv` in `Highlights/_check`. A clip that exists is never replaced; delete it to have it cut again.
 
-To set the folder once, copy `local_config.example.json` to `local_config.json`. That file stays on your computer. `skip_words` lists words in file names that should be left alone, such as recordings of friends.
+### Settings
+
+Copy `local_config.example.json` to `local_config.json`. That file stays on your computer.
+
+| Setting | Meaning |
+| :-- | :-- |
+| `captures` | The recordings folder |
+| `output` | Where clips go: a name inside the recordings folder, or a full path. If a cloud service syncs that folder, a full path elsewhere keeps the clips out of it |
+| `store` | Where recognition results are kept |
+| `skip_words` | Recordings with these words in their name are left alone, such as those of friends |
+| `timing` | Seconds before a kill, after it and after the last one; `join` is the pause that gets cut out; `short_before` and `short_after` are for clips of one kill |
+| `many_seconds` | Three kills must fall within this many seconds; 0 means anywhere in the round |
+| `flick_degrees` | How far a flick must turn |
+| `one_tap`, `snipe` | Whether one taps and sniper shots are cut |
 
 ## Tests
 
@@ -72,17 +103,23 @@ The tests draw their own recordings, including damaged ones, so the repository h
 | :-- | :-- |
 | `clipper/reader.py` | Read a recording completely and say what could not be read |
 | `clipper/killfeed.py` | Recognise your own kills and read the number beside them |
-| `clipper/shapes.txt` | The shapes of those numbers, as readable text |
-| `clipper/rounds.py` | Split kills into rounds and choose one |
+| `clipper/shapes.txt` | Numbers, weapons and symbols of the game, as readable text |
+| `clipper/rounds.py` | Split kills into rounds |
+| `clipper/moves.py` | Count the bullets and measure how far the view turned |
+| `clipper/pick.py` | Choose the highlights |
+| `clipper/scan.py` | Read a recording once and keep the result |
 | `clipper/cutter.py` | Choose cut points, cut, make the contact sheet |
-| `clipper/files.py` | Find recordings; save safely while other programs hold files |
 | `clipper/highlights.py` | One recording from start to finish |
-| `clipper/scan.py` | The read-only scan |
+| `clipper/files.py` | Settings; find recordings; save safely while other programs hold files |
+| `clipper/cli.py` | Work through all recordings with several processes |
 
 ## 中文说明
 
 从 Valorant 录像里找出你自己的击杀，按原画质剪成高光。不重新编码，原片只读。
 
-- 双击 `make-highlights.bat` 开始剪，成品在录像文件夹的 `Highlights` 里。
-- 双击 `scan-recordings.bat` 只扫描，不剪。
-- 把 `local_config.example.json` 复制成 `local_config.json`，可以设置录像文件夹，以及哪些名字的录像不剪。
+- 双击 `make-highlights.bat`，按窗口里的提示选要剪哪些。想停就直接关掉，下次双击会接着做。
+- 改过名的录像：名字里写 `4k`、`ace`、`1v4`，就找够数的那一回合；没写几杀就剪最后有击杀的那一回合。
+- 没改过名的录像：一回合 3 杀以上、大幅度甩枪、一枪爆头会剪出来。只有一杀的只留 5 秒。
+- 每次击杀前留 6 秒、后留 5.5 秒，最后一杀后留 6 秒；中间空着超过 10 秒才剪掉。
+- 成品在录像文件夹的 `Highlights` 里，截图和清单在里面的 `_check`。已经有的成品不会被覆盖，想重剪就先删掉它。
+- 把 `local_config.example.json` 复制成 `local_config.json`，可以改录像文件夹、成品放哪儿、留几秒、甩多少度才算甩枪、哪些名字的录像不剪。

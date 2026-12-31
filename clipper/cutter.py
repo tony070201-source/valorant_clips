@@ -8,33 +8,53 @@ import numpy as np
 from . import files
 from .ffmpeg import run
 
-PRE = 6.0            # 每次击杀前留几秒
-POST = 5.5           # 每次击杀后留几秒
-TAIL = 6.0           # 最后一杀后面留几秒（ACE / CLUTCH 字样）
-JOIN = 10.0          # 两段之间空着超过这个秒数才剪掉中间，不然一直连着
+# 默认留几秒，可以在 local_config.json 里改
+TIMING = {
+    "before": 6.0,         # 每次击杀前
+    "after": 5.5,          # 每次击杀后
+    "last": 6.0,           # 最后一杀后面（ACE / CLUTCH 字样）
+    "join": 10.0,          # 两段之间空着超过这个秒数才剪掉中间，不然一直连着
+    "short_before": 3.0,   # 只有一杀的甩枪、one tap：击杀前
+    "short_after": 2.0,    # 击杀后
+}
 
 
-def segments(kills, keys, end, changes=(), damaged=()):
-    """把击杀时间变成要留下的几段 [[从, 到]]。
-    keys 是可以下刀的关键帧；damaged 是画面坏掉的几段，剪的时候绕开。"""
+def around(kills, t, short, changes, damaged):
+    """一处高光（几次击杀的时间）要留下的几段 [[从, 到]]，还没对齐关键帧"""
     kills = [k for k in kills if not any(x < k < y for x, y in damaged)]     # 坏画面里的没法剪
-    if not kills or not len(keys):
+    if not kills:
         return []
     last = kills[-1]
-    stop = last + TAIL
-    for c in changes:                                      # 赢下回合的画面也留住
+    before, after = (t["short_before"], t["short_after"]) if short else (t["before"], t["after"])
+    stop = last + (after if short else t["last"])
+    for c in () if short else changes:                     # 赢下回合的画面也留住
         if last - 3 < c <= last + 15:
             stop = max(stop, c + 3.5)
     segs = []
     for k in kills:
-        a, b = k - PRE, stop if k == last else k + POST
+        a, b = k - before, stop if k == last else k + after
         for x, y in damaged:
             if y <= k:
                 a = max(a, y)
             elif x >= k:
                 b = min(b, x)
         apart = any(segs and segs[-1][1] <= x + .1 and y - .1 <= a for x, y in damaged)
-        if segs and a - segs[-1][1] < JOIN and not apart:
+        if segs and a - segs[-1][1] < t["join"] and not apart:
+            segs[-1][1] = max(b, segs[-1][1])
+        else:
+            segs.append([a, b])
+    return segs
+
+
+def segments(scenes, keys, end, changes=(), damaged=(), timing=TIMING):
+    """把要剪的几处变成要留下的几段 [[从, 到]]，头尾落在关键帧上。
+    scenes: [(几次击杀的时间, 是不是短的)]；keys 是可以下刀的关键帧；damaged 是画面坏掉的几段，绕开。"""
+    if not len(keys):
+        return []
+    rough = sorted(s for kills, short in scenes for s in around(kills, timing, short, changes, damaged))
+    segs = []
+    for a, b in rough:                                      # 几处挨在一起、有重叠的并成一段
+        if segs and a <= segs[-1][1]:
             segs[-1][1] = max(b, segs[-1][1])
         else:
             segs.append([a, b])

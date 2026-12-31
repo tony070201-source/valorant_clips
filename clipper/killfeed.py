@@ -22,22 +22,31 @@ REACH = .08          # 最右边要有红色：真的在 .14 以上；回看以�
 
 LIFE = 5.4           # 看不见一会儿又出现的，离第一次看到不超过这么久才可能是同一条
 PAUSE = 5.0          # 最多多久没看见
+BAND = 120           # 红绿交界左边看多宽（缩小以后的像素）
 
-# 一张图里的一行；left 是黄框的左边，border 是红绿交界，mark 是黄框左边标数字的地方
-Row = namedtuple("Row", "slot line edge reach red teal border left name face mark ult")
+# 一张图里的一行；left 是黄框的左边，border 是红绿交界，mark 是黄框左边标数字的地方，
+# band 是交界左边那一截里的白色图案（武器、爆头、穿墙），宽高都缩了一半
+Row = namedtuple("Row", "slot line edge reach red teal border left name face mark ult band")
 
 
 class Kill(object):
     """自己的一次击杀"""
-    __slots__ = ("t", "before", "last", "number", "ult", "early")
+    __slots__ = ("t", "before", "last", "number", "ult", "early", "gun", "headshot", "wall", "place",
+                 "move")
 
-    def __init__(self, t, before=None, last=None, number=0, ult=False, early=False):
+    def __init__(self, t, before=None, last=None, number=0, ult=False, early=False,
+                 gun="", headshot=False, wall=False, place=(-1, -1)):
         self.t = t               # 第一次看到这条提示的时间
         self.before = t if before is None else before       # 再上一张图的时间，那时还没有它
         self.last = t if last is None else last             # 最后一次看到
         self.number = number     # 游戏标的“本回合第几杀”，从 3 开始；没标是 0
         self.ult = ult           # 对方正开着复活类的大招，游戏不把它算进第几杀
         self.early = early       # 录像（或好画面）一开始它就在了，击杀本身没录到
+        self.gun = gun           # 用什么武器，认不出来是空的
+        self.headshot = headshot
+        self.wall = wall         # 穿墙
+        self.place = place       # 这条提示的 (left, border)，用来在别的图里找到它
+        self.move = None         # 怎么打的：moves.Move，看不清时是 None
 
     @property
     def time(self):
@@ -93,9 +102,11 @@ def look(p, slot=0):
     # 对方在复活类大招里被打死时，交界右边有个圆圈图标，顶到上下两边
     near = slice(border - 14, border + 44)
     ult = min((low[:3, near] > 150).mean(), (low[-3:, near] > 150).mean())
+    band = np.pad(low[2:32], ((0, 0), (2 * BAND, 0)))[:, border:border + 2 * BAND].astype(np.uint16)
+    band = ((band[0::2, 0::2] + band[1::2, 0::2] + band[0::2, 1::2] + band[1::2, 1::2]) >> 2).astype(np.uint8)
     return Row(slot, float(line), float(edge), float((r[:, 655:719].mean(0) > .05).mean()),
                float(rc[border:border + 60].mean()), float(tc[border - 60:border].mean()), border, left,
-               unit(name), unit(face), mark, float(ult))
+               unit(name), unit(face), mark, float(ult), band)
 
 
 def find_rows(feed):
@@ -142,6 +153,34 @@ def read_number(marks):
             votes[n] = votes.get(n, 0) + 1
     n = max(votes, key=votes.get, default=0)
     return n if n and top >= .67 and votes[n] >= .4 * len(tries) else 0      # 有几张被挡住不要紧
+
+
+# ---------------------------------------------------------------- 用的什么武器
+def _fit(white, shape, nearest, farthest):
+    """shape 右边离交界 nearest 到 farthest 格时，最像的地方有多像。返回 (多像, 离交界几格)"""
+    h, w = shape.shape
+    win = np.lib.stride_tricks.sliding_window_view(np.pad(white, ((1, 1), (0, 0))), (h, w))
+    lo, hi = max(0, BAND - farthest - w), BAND - nearest - w + 1
+    if hi <= lo:
+        return 0.0, 0
+    n = hi - lo
+    win = win[:, lo:hi].reshape(-1, h * w)
+    win = win - win.mean(1, keepdims=True)
+    s = win @ unit(shape.ravel()) / (np.linalg.norm(win, axis=1) + .5)
+    i = int(s.argmax())
+    return float(s[i]), BAND - w - lo - i % n
+
+
+def read_gun(bands):
+    """从同一条提示的几张图里认武器。返回 (武器, 爆头, 穿墙)"""
+    white = np.clip((np.median(np.stack(bands), 0) - 150) / 75, 0, 1)
+    icons = dict(SHAPES["icon"])
+    s = _fit(white, icons["headshot"], 0, 8)[0]              # 有的都在 .43 以上，没有的都在 .40 以下
+    headshot = s > .42 and s > _fit(white, dict(SHAPES["gun"])["overdrive"], 0, 8)[0]      # 这个最像它
+    wall = _fit(white, icons["wall"], *((17, 26) if headshot else (0, 8)))[0] > .5
+    a = 2 + 17 * headshot + 16 * wall                       # 武器在这些图标的左边
+    score, gun = max((_fit(white, shape, a, a + 11)[0], name) for name, shape in SHAPES["gun"])
+    return gun if score > .6 else "", headshot, wall
 
 
 # ---------------------------------------------------------------- 一段时间
@@ -251,5 +290,9 @@ def follow(times, rows):
     for e in mine:
         if ghost(e):
             continue
-        out.append(Kill(e.first, e.before, e.last, number[id(e)], e.middle("ult") > .12, e.before is None))
+        left, border = e.middle("left"), e.middle("border")
+        clear = [r for r in e.rows if abs(r.border - border) <= 1]
+        clear = [r for r in clear if r.slot <= 2] or clear or e.rows      # 第四行往下会被统计图盖住
+        out.append(Kill(e.first, e.before, e.last, number[id(e)], e.middle("ult") > .12, e.before is None,
+                        *read_gun([r.band for r in clear]), place=(left, border)))
     return out
