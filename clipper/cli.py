@@ -228,9 +228,9 @@ def cut_all(todo, job, say, looks, only_plan=False, done=()):
 
 # ---------------------------------------------------------------- 从头到尾
 def ask(named, unnamed):
-    """双击运行时在窗口里问：要不要连没改过名的一起剪"""
-    print("  1 = 只剪改过名的 %d 个" % len(named))
-    print("  2 = 全部都剪，再从没改过名的 %d 个里挑高光" % len(unnamed))
+    """双击运行时在窗口里问：要不要连没改过名的一起剪。名字是脚本起的也在里面，所以说“自己改过名的”和“别的”"""
+    print("  1 = 只剪你自己改过名的 %d 个" % len(named))
+    print("  2 = 全部都剪，再从别的 %d 个里挑高光" % len(unnamed))
     return input("\n输入 1 或 2 再按回车（直接回车 = 2）：").strip() != "1"
 
 
@@ -245,8 +245,8 @@ def options():
     p = argparse.ArgumentParser(description="从 Valorant 录像里剪出击杀高光。原画质，原片不会改动。不写选项就在窗口里问。")
     p.add_argument("path", nargs="?", help="录像文件夹，或者单独一个录像；不写就用 local_config.json 里的 captures")
     which = p.add_mutually_exclusive_group()
-    which.add_argument("--named", action="store_true", help="只剪改过名的")
-    which.add_argument("--all", action="store_true", help="没改过名的也挑高光来剪")
+    which.add_argument("--named", action="store_true", help="只剪自己改过名的")
+    which.add_argument("--all", action="store_true", help="别的也挑高光来剪")
     which.add_argument("--scan", action="store_true", help="不剪，只把识别要用的小图存下来")
     p.add_argument("--dry-run", action="store_true", help="不剪，只列出会剪什么、有多大")
     return p.parse_args()
