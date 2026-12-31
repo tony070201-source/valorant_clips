@@ -2,31 +2,31 @@
 """一个录像里挑哪些剪。
 
 改过名的录像：名字写了几杀就找那一回合，没写就取最后有击杀的那一回合。
-没改过名的录像：一回合 3 杀以上、大幅度甩枪、一枪爆头（one tap），可以同时有好几处。
-后两种往往只有一杀，剪得很短。标准都可以在 local_config.json 里改，见 files.DEFAULTS。
+没改过名的录像：4 杀以上的回合；3 杀的回合，但光凑够数不算，里面要有甩枪、连续击杀这一类；
+剩下的只看单独的几下：甩枪、一枪爆头、扫射转移、一枪双杀、难打的狙。这些剪得很短。
+标准都可以在 local_config.json 里改，见 files.DEFAULTS。
 """
 from collections import namedtuple
 
+from .enemy import SNIPERS
 from .rounds import choose, count, hint, split_rounds
 
-MANY = 3                  # 一回合几杀以上算高光
-SNIPERS = {"operator", "marshal", "outlaw", "tour de force"}
+MANY = 3                         # 一回合几杀以上算高光
+QUICK = (2, 2.0), (3, 10.0)      # 几杀在几秒之内，算连续击杀
 NOT_TAPS = SNIPERS | {"bucky", "judge", "shorty", "knife", "overdrive", ""}     # 本来就是一枪一个，或者不是枪
 
-# 要剪的一处：kind 是 4k / flick / 1tap / snipe，short 是只留很短一段
+# 要剪的一处：kind 是 4k / flick / 1tap / transfer / collateral / snipe，short 是只留很短一段
 Scene = namedtuple("Scene", "kind kills short")
 
 
-def many(group, seconds):
-    """这一回合有没有 3 杀以上。seconds 不是 0 时，还要有 3 杀是在这么多秒之内连着打完的"""
-    t = [k.time for k in group]
-    return count(group) >= MANY and (not seconds or any(b - a <= seconds for a, b in zip(t, t[MANY - 1:])))
-
-
-def flick(k, degrees):
-    """开枪前三分之一秒里，准星甩了至少 degrees 度，而且最快的时候 0.1 秒就能甩这么远。
-    扫射一串才打中的不算；看不清哪一枪打中的也不算，因为不知道甩的时候是不是已经打完了。"""
-    return bool(k.move and k.move.degrees >= degrees and k.move.speed >= 10 * degrees and 1 <= k.move.fired <= 3)
+# ---------------------------------------------------------------- 一次击杀
+def flick(k, big, small):
+    """甩枪（狙击枪另算）。甩得远的，至少 big 度，都算；近一点的，至少 small 度，要一两发就打死。
+    都要够快：最快的时候 0.1 秒就能甩这么远。看不清哪一枪打中的不算，不知道甩的时候是不是已经打完了。"""
+    m = k.move
+    if not m or not m.fired or k.gun in SNIPERS:
+        return False
+    return any(m.degrees >= d and m.speed >= 10 * d and m.fired <= most for d, most in ((big, 99), (small, 2)))
 
 
 def one_tap(k):
@@ -34,11 +34,57 @@ def one_tap(k):
     return bool(k.move and k.headshot and k.move.fired == 1 and k.gun not in NOT_TAPS)
 
 
-def snipe(k):
-    """狙击枪一枪一个。开了镜常常看不见子弹数，看不清的也算"""
-    return bool(k.gun in SNIPERS and (not k.move or k.move.fired <= 1))
+def grade(value, easy, hard, most):
+    """从 easy 到 hard，给 0 到 most 分"""
+    return most * min(max((value - easy) / float(hard - easy), 0), 1)
 
 
+def difficulty(foe):
+    """狙击枪这一杀有多难，大约 0 到 110 分。开镜以后甩枪不难，所以要几样合起来看：
+    露头 0.2 秒就打中得 40 分，0.6 秒以上不得分；准星追了 30 度得 40 分（人早就看见了的打折）；
+    他每秒跑过 60 度得 20 分；人很小很远得 10 分；一秒之内刚被闪过、刚出烟得 20 分。
+    开枪时根本看不见他（穿墙、隔着烟）算 100 分。"""
+    if not foe.seen:
+        return 100.0
+    t = foe.seen if foe.blind is None else min(foe.seen, foe.blind)
+    return ((grade(t, .6, .2, 40) if t >= .05 else 0) +      # 比 0.05 秒还短，多半是没跟上人
+            grade(foe.aimed, 3, 30, 40) * (1 - grade(t, .5, 1.0, .6)) +
+            grade(foe.speed, 10, 60, 20) + grade(foe.size, 6, 2, 10) +
+            (20 if foe.blind is not None and foe.blind <= 1 else 0))
+
+
+def single(k, conf):
+    """单独这一杀值不值得剪：flick / 1tap / snipe，不值得就是空的"""
+    if flick(k, conf["flick_degrees"], conf["small_flick_degrees"]):
+        return "flick"
+    if conf["one_tap"] and one_tap(k):
+        return "1tap"
+    return "snipe" if k.foe and difficulty(k.foe) >= conf["snipe_points"] else ""
+
+
+# ---------------------------------------------------------------- 前后两次击杀
+def collateral(a, b):
+    """一发子弹打死两个"""
+    if not a.move or not b.move or a.gun != b.gun or abs(a.t - b.t) > .15:
+        return False
+    return a.gun in SNIPERS or a.move.fired > 0 and abs(a.move.shot - b.move.shot) < .02
+
+
+def transfer(a, b):
+    """扫射转移：打死 a 以后没松手，接着打死 b"""
+    return bool(a.move and b.move and a.move.fired and b.move.fired and a.gun == b.gun and
+                b.move.first <= a.move.shot + .02 < b.move.shot)
+
+
+def special(kills, conf):
+    """这一回合不只是凑够了数：有连续击杀、扫射转移、一枪双杀，或者有一杀单独也值得剪"""
+    t = [k.time for k in kills]
+    return (any(b - a <= seconds for n, seconds in QUICK for a, b in zip(t, t[n - 1:])) or
+            any(transfer(a, b) or collateral(a, b) for a, b in zip(kills, kills[1:])) or
+            any(single(k, conf) for k in kills))
+
+
+# ---------------------------------------------------------------- 一个录像
 def scenes(name, named, kills, changes, conf):
     """返回 [Scene]，按时间排好"""
     kills = [k for k in kills if not k.early]                 # 录像开头就在的，击杀本身没录到
@@ -48,17 +94,17 @@ def scenes(name, named, kills, changes, conf):
         return [Scene("%dk" % count(best), best, False)] if best else []
     out = []
     for g in groups:
-        if many(g, conf["many_seconds"]):
+        if count(g) > MANY or count(g) == MANY and (conf["plain_3k"] or special(g, conf)):
             out.append(Scene("%dk" % count(g), g, False))
             continue
-        for k in g:
-            if flick(k, conf["flick_degrees"]):
-                out.append(Scene("flick", [k], True))
-            elif conf["one_tap"] and one_tap(k):
-                out.append(Scene("1tap", [k], True))
-            elif conf["snipe"] and snipe(k):
-                out.append(Scene("snipe", [k], True))
-    return out
+        used = []
+        for a, b in zip(g, g[1:]):
+            kind = "collateral" if collateral(a, b) else "transfer" if transfer(a, b) else ""
+            if kind:
+                out.append(Scene(kind, [a, b], True))
+                used += [a, b]
+        out += [Scene(single(k, conf), [k], True) for k in g if k not in used and single(k, conf)]
+    return sorted(out, key=lambda s: s.kills[0].time)
 
 
 def label(found):

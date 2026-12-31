@@ -45,6 +45,15 @@ def attempt(call, *args):
         return Failed((str(e) or repr(e)).replace("\n", " ")[:300])
 
 
+def alone(call, args):
+    """用一个单独的进程做一件事，它自己崩了也不连累别的"""
+    with ProcessPoolExecutor(1, initializer=settle) as pool:
+        try:
+            return pool.submit(attempt, call, *args).result()
+        except BrokenProcessPool:
+            return Failed("处理它的进程意外退出了，可能是内存不够")
+
+
 def together(call, jobs, stop=lambda: False, workers=WORKERS):
     """jobs: [(名字, 参数...)]，按顺序开始。谁先做完先给出谁：(名字, 结果)。stop() 说停就不再开始新的。"""
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")      # 已经是几个进程一起算了，每个里面不用再分
@@ -55,15 +64,20 @@ def together(call, jobs, stop=lambda: False, workers=WORKERS):
             try:
                 while True:
                     while todo and len(waiting) <= workers and not stop():
-                        name, *args = todo[-1]
-                        waiting[pool.submit(attempt, call, *args)] = name
+                        waiting[pool.submit(attempt, call, *todo[-1][1:])] = todo[-1]
                         todo.pop()
                     if not waiting:
                         return
                     for f in wait(waiting, return_when=FIRST_COMPLETED).done:
-                        yield waiting.pop(f), attempt(f.result)
-            except BrokenProcessPool:                       # 有一个进程意外没了：换一批新的，接着做剩下的
-                continue
+                        if isinstance(f.exception(), BrokenProcessPool):
+                            raise f.exception()
+                        yield waiting.pop(f)[0], attempt(f.result)
+            except BrokenProcessPool:
+                pass
+        # 有一个进程意外没了，当时一起在做的都断了。不知道是哪个弄的，一个一个重新做，再接着做剩下的
+        while waiting:
+            f, (name, *args) = waiting.popitem()
+            yield name, alone(call, args) if isinstance(f.exception(), BrokenProcessPool) else attempt(f.result)
 
 
 # ---------------------------------------------------------------- 记录
@@ -177,30 +191,12 @@ def cut_all(todo, job, say, looks, only_plan=False):
     return "，".join("%s %d 个" % x for x in count.items()) or "没有新的要剪", total
 
 
-# ---------------------------------------------------------------- 双击时在窗口里问
-def number(question, now):
-    """问一个数字，直接回车就是用现在的"""
-    while True:
-        s = input("  %s（直接回车 = %g）：" % (question, now)).strip()
-        try:
-            return float(s) if s else now
-        except ValueError:
-            print("  只输入数字就行。")
-
-
-def ask(named, unnamed, conf):
-    """要不要剪没改过名的、里面什么算高光。选了什么会记住，下次一直按回车就行"""
+# ---------------------------------------------------------------- 从头到尾
+def ask(named, unnamed):
+    """双击运行时在窗口里问：要不要连没改过名的一起剪"""
     print("  1 = 只剪改过名的 %d 个" % len(named))
     print("  2 = 全部都剪，再从没改过名的 %d 个里挑高光" % len(unnamed))
-    if input("\n输入 1 或 2 再按回车（直接回车 = 2）：").strip() == "1":
-        return False
-    print("\n没改过名的里面，什么算高光？不想改就一直按回车。")
-    new = dict(many_seconds=number("一回合 3 杀以上：要在几秒之内连着打完才算？0 是加起来就算", conf["many_seconds"]),
-               flick_degrees=number("甩枪：开枪前准星至少甩多少度？", conf["flick_degrees"]),
-               snipe=bool(number("狙击枪一枪一个，要不要也剪？1 是要，0 是不要", int(conf["snipe"]))))
-    conf.update(new)
-    files.remember(**new)
-    return True
+    return input("\n输入 1 或 2 再按回车（直接回车 = 2）：").strip() != "1"
 
 
 def stay_awake():
@@ -236,7 +232,7 @@ def everything(path, conf, opt, store):
         print("在 %s 里没找到 Valorant 录像。" % base)
         return
     if not (opt.named or opt.all or opt.scan or os.path.isfile(path)):
-        opt.named = not ask(named, unnamed, conf)
+        opt.named = not ask(named, unnamed)
     todo = [(p, True) for p in named] + [(p, False) for p in unnamed if not opt.named]
     out = os.path.abspath(os.path.join(base, conf["output"]))
     check = os.path.join(out, "_check")

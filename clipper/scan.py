@@ -21,13 +21,13 @@ from collections import deque
 
 import numpy as np
 
-from . import files, moves, reader
+from . import enemy, files, moves, reader
 from .ffmpeg import encoder, pictures, run
 from .killfeed import Kill, find_rows, follow
 from .rounds import round_changes, score_digits
 
 VERSION = 3               # 存的东西变了就加一
-RECOGNISER = 1            # 识别办法变了就加一，旧结果会自动重做
+RECOGNISER = 2            # 识别办法变了就加一，旧结果会自动重做
 MAX_MINUTES = 90          # 比这更长的不剪，多半不是一场比赛
 BEFORE, AFTER = 1.9, .5   # 每次击杀前后各存几秒
 
@@ -145,30 +145,38 @@ def recognise(folder):
         for i, img in enumerate(pictures(os.path.join(folder, c["file"]), reader.KILL[:2]) if mine else ()):
             recent.append((c["a"] + i / 60.0, img))
             while mine and recent[-1][0] > mine[0].t + .32:
-                k = mine.pop(0)
-                k.move = moves.study(*zip(*recent), k)
+                study(mine.pop(0), recent)
         for k in mine if recent else ():
-            k.move = moves.study(*zip(*recent), k)
+            study(k, recent)
     return dict(recogniser=RECOGNISER, name=meta["name"], size=meta["size"], info=meta["info"],
                 start=round(start, 3), holes=meta["holes"], damaged=meta.get("damaged") or [],
                 keys=meta["keys"], dts=meta["dts"], changes=[round(c, 2) for c in changes],
                 kills=[pack(k) for k in kills])
 
 
+def study(k, recent):
+    """看这一杀是怎么打的。recent 是击杀前后的 (时间, 拼图)"""
+    times, frames = zip(*recent)
+    k.move = moves.study(times, frames, k)
+    if k.move and k.gun in enemy.SNIPERS:
+        k.foe = enemy.study(times, frames, k.move.shot)
+
+
 def pack(k):
     """击杀变成能存进 json 的样子"""
-    out = {n: getattr(k, n) for n in k.__slots__ if n != "move"}
+    out = {n: getattr(k, n) for n in k.__slots__ if n not in ("move", "foe")}
     out.update({n: round(float(out[n]), 3) for n in ("t", "before", "last")}, place=[float(x) for x in k.place])
-    if k.move:
-        out["move"] = {n: round(float(v), 3) for n, v in k.move._asdict().items()}
+    for n in ("move", "foe"):
+        if getattr(k, n):
+            out[n] = {a: v if v is None else round(float(v), 3) for a, v in getattr(k, n)._asdict().items()}
     return out
 
 
 def unpack(d):
     d = dict(d)
-    move = d.pop("move", None)
+    move, foe = d.pop("move", None), d.pop("foe", None)
     k = Kill(**d)
-    k.move = moves.Move(**move) if move else None
+    k.move, k.foe = move and moves.Move(**move), foe and enemy.Foe(**foe)
     return k
 
 

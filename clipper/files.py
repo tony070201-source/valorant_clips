@@ -17,10 +17,11 @@ DEFAULTS = {
     "skip_words": ["teammate", "friend"],                   # 名字里带这些词的不剪（队友、朋友的）
     "timing": {},                   # 每次击杀前后留几秒，见 cutter.TIMING
     # 没改过名的录像里，哪些算高光
-    "many_seconds": 0,              # 3 杀要在几秒之内连着打完才算，0 是一回合加起来就算
-    "flick_degrees": 20,            # 开枪前准星甩多少度以上算甩枪
+    "plain_3k": False,              # 一回合 3 杀，但是没有甩枪、连续击杀这些的，要不要剪
+    "flick_degrees": 20,            # 开枪前准星甩多少度以上，都算甩枪
+    "small_flick_degrees": 10,      # 甩得没那么远，但是一两发就打死的，多少度以上算
     "one_tap": True,                # 一枪爆头要不要剪
-    "snipe": False,                 # 狙击枪一枪一个要不要剪
+    "snipe_points": 50,             # 狙击枪单独的击杀，难度分至少多少才剪，见 pick.difficulty
 }
 
 
@@ -33,17 +34,6 @@ def settings():
         return dict(DEFAULTS)
     except ValueError as e:
         raise SystemExit("local_config.json 里有写错的地方：%s" % e)
-
-
-def remember(**changes):
-    """把窗口里选的记进 local_config.json，下次双击一直按回车就行"""
-    try:
-        with open(CONFIG, encoding="utf-8-sig") as f:
-            old = json.load(f)
-    except FileNotFoundError:
-        old = {}
-    with open(CONFIG, "w", encoding="utf-8") as f:
-        json.dump(dict(old, **changes), f, ensure_ascii=False, indent=2)
 
 
 def collect(base, skip_words):

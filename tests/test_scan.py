@@ -8,6 +8,7 @@ import pytest
 
 import fake
 from clipper import cutter, files, scan
+from clipper.enemy import Foe
 from clipper.killfeed import Kill
 from clipper.moves import Move
 
@@ -57,11 +58,23 @@ def test_whole_matches_are_left_alone(tap, place, monkeypatch):
 
 def test_a_kill_survives_being_saved():
     k = Kill(5.123456, 4.9, 9.8, 3, True, False, "sheriff", True, False, (300.0, 512.5))
-    k.move = Move(5.0, 1, 33.3333, .1, 420.0)
+    k.move, k.foe = Move(5.0, 5.0, 1, 33.3333, .1, 420.0), Foe(.25, 30.0, 12.3456, 4.0, None)
     back = scan.unpack(json.loads(json.dumps(scan.pack(k))))
+    assert back.foe == Foe(.25, 30.0, 12.346, 4.0, None)
     assert (back.t, back.number, back.ult, back.gun, back.headshot) == (5.123, 3, True, "sheriff", True)
     assert tuple(back.place) == k.place and back.move.degrees == 33.333 and back.move.fired == 1
-    assert scan.unpack(scan.pack(Kill(1.0))).move is None
+    plain = scan.unpack(scan.pack(Kill(1.0)))
+    assert plain.move is None and plain.foe is None
+
+
+def test_only_sniper_kills_are_followed_back(monkeypatch):
+    shot, foe = Move(5.0, 4.9, 1, 10.0, .1, 200.0), Foe(.3, 10.0, 5.0, 4.0, None)
+    monkeypatch.setattr(scan.moves, "study", lambda *a, **kw: shot)
+    monkeypatch.setattr(scan.enemy, "study", lambda *a, **kw: foe)
+    for gun, expected in (("operator", foe), ("vandal", None)):
+        k = Kill(5.0, gun=gun)
+        scan.study(k, [(4 + i / 60, None) for i in range(80)])
+        assert k.move == shot and k.foe == expected
 
 
 def test_old_scans_with_a_damaged_start():
@@ -85,12 +98,12 @@ def test_the_example_shows_the_defaults():
     assert dict(example, captures=None, timing={}) == files.DEFAULTS
 
 
-def test_answers_are_remembered(tmp_path, monkeypatch):
-    monkeypatch.setattr(files, "CONFIG", str(tmp_path / "local_config.json"))
+def test_settings(tmp_path, monkeypatch):
+    p = tmp_path / "local_config.json"
+    monkeypatch.setattr(files, "CONFIG", str(p))
     assert files.settings() == files.DEFAULTS
-    files.remember(flick_degrees=30.0)
-    files.remember(captures="D:/录像")
-    assert files.settings() == dict(files.DEFAULTS, flick_degrees=30.0, captures="D:/录像")
-    (tmp_path / "local_config.json").write_text("{'captures': 1}", encoding="utf-8")
+    p.write_text('{"captures": "D:/录像", "flick_degrees": 30}', encoding="utf-8-sig")
+    assert files.settings() == dict(files.DEFAULTS, flick_degrees=30, captures="D:/录像")
+    p.write_text("{'captures': 1}", encoding="utf-8")
     with pytest.raises(SystemExit, match="写错"):
         files.settings()

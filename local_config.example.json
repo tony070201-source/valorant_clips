@@ -11,8 +11,9 @@
     "short_before": 3,
     "short_after": 2
   },
-  "many_seconds": 0,
+  "plain_3k": false,
   "flick_degrees": 20,
+  "small_flick_degrees": 10,
   "one_tap": true,
-  "snipe": false
+  "snipe_points": 50
 }
