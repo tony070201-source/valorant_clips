@@ -184,11 +184,27 @@ def digit(n):
     return np.dstack([np.full((32, 36, 3), 255.0), score.number(n) * 255])
 
 
+def speech(seconds, said, shots=()):
+    """一段假声音（每秒 16000 个数）：一直有一点沙沙声；said 里的几段 [(从, 到)] 有人在说话：音调有高有低，
+    一个字一个字地一响一轻；shots 是几声枪响，很响，可是没有音高"""
+    t = np.arange(int(seconds * 16000)) / 16000
+    rng = np.random.default_rng(3)
+    out = rng.normal(0, .004, len(t))
+    for a, b in said:
+        on = (t >= a) & (t < b)
+        pitch = 2 * np.pi * np.cumsum(150 + 40 * np.sin(4.4 * t[on])) / 16000
+        out[on] += .15 * (.6 + .4 * np.sin(25 * (t[on] - a))) * sum(np.sin(k * pitch) / k for k in range(1, 12))
+    for a in shots:
+        on = (t >= a) & (t < a + .5)
+        out[on] += rng.normal(0, .4, on.sum()) * np.exp(-9 * (t[on] - a))
+    return (np.clip(out, -1, 1) * 32767).astype("<i2")
+
+
 def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="libx264", gop=.25, fps=16,
-              shots=(), alive=(), died=(), held=(), **how):
+              shots=(), alive=(), died=(), held=(), said=(), **how):
     """做一个假录像。kills / others: 自己 / 队友击杀的时间；scores: [(从几秒起, 左边比分, 右边比分)]，右边不写就是 1；
     shots: 什么时候开了一枪；alive: [(从几秒起, 自己这边几个活着, 对方几个)]；died: 自己什么时候死的；
-    held: [(哪个大招, 从, 到)] 拿在手上；how: 用什么打的，见 feed_row"""
+    held: [(哪个大招, 从, 到)] 拿在手上；said: [(从, 到)] 有人在说话；how: 用什么打的，见 feed_row"""
     work = os.path.dirname(path)
     args, chain, last, n = [], [], "base", 0
     events = sorted([(t, 1) for t in kills] + [(t, 0) for t in others] + [(t, -1) for t in died])
@@ -226,9 +242,13 @@ def recording(path, seconds=30, kills=(), others=(), scores=((0, 3),), codec="li
     rng = np.random.default_rng(1)               # 背景：慢慢移动的杂色方块，像真画面一样横竖都有细节
     back = np.kron(rng.integers(40, 170, (54, 96, 1)) * np.array([1, .9, .8]), np.ones((20, 20, 1)))
     _png(os.path.join(work, "back.png"), np.dstack([back, np.full((1080, 1920), 255)]))
+    sound = ["-f", "lavfi", "-t", str(seconds), "-i", "sine=440:r=48000"]
+    if said:
+        speech(seconds, said).tofile(os.path.join(work, "said.raw"))
+        sound = ["-f", "s16le", "-ar", "16000", "-ac", "1", "-i", os.path.join(work, "said.raw")]
     fc = "[0:v]scroll=h=0.002:v=0.0011[base]" + "".join(";" + c for c in chain)
     _ff(["-loop", "1", "-framerate", str(fps), "-t", str(seconds), "-i", os.path.join(work, "back.png")] + args +
-        ["-f", "lavfi", "-t", str(seconds), "-i", "sine=440:r=48000", "-filter_complex", fc,
+        sound + ["-filter_complex", fc,
          "-map", "[%s]" % last, "-map", "%d:a" % (n + 1), "-c:v", codec] + speed +
         ["-g", str(g), "-keyint_min", str(g), "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", str(seconds), path])
     return path

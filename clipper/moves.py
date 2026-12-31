@@ -133,6 +133,22 @@ def shots(times, numbers):
     return out
 
 
+def firing(times, numbers):
+    """整段录像里自己什么时候在开枪：[[从, 到]]。一秒只有几张图，所以只看前后两张之间子弹数少了没有。
+    隔了很久才又看到子弹数的，是开完枪马上切了刀，算在刚看不到的那一秒里"""
+    seen = [(float(t), n) for t, n in zip(times, numbers) if n is not None]
+    seen = [x for i, x in enumerate(seen)                    # 前后都一样、只有这一张不同的，是看错了
+            if not (0 < i < len(seen) - 1 and seen[i - 1][1] == seen[i + 1][1] != x[1])]
+    out = []
+    for (x, n), (y, m) in zip(seen, seen[1:]):
+        k = (n - m) % 10 if m < 10 <= n else n - m           # 十位被枪身上的花纹挡住了，只看见个位
+        if 0 < k <= 17 * (y - x) + 2:                        # 少得比最快的枪还快：换了一把枪
+            if not out or out[-1][1] != x:
+                out.append([x, x])
+            out[-1][1] = min(y, x + 1)
+    return out
+
+
 def hidden(times, numbers, notice):
     """开完枪马上冲刺、切刀，子弹数还没变就不见了。不见之前一直没变过，说明只开了这一枪。
     返回它不见的时间；不是这种情况返回 None"""

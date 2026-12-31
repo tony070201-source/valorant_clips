@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 import fake
-from clipper import cutter, ffmpeg, files, reader, scan
+from clipper import cutter, ffmpeg, files, highlights, reader, scan
 from clipper.enemy import Foe
 from clipper.killfeed import Kill
 from clipper.moves import Move
@@ -34,7 +34,18 @@ def test_how_each_kill_was_made(tap, place):
     assert [k.move.fired for k in kills] == [1, 3]
     assert np.allclose([k.move.shot for k in kills], [4.875, 10.875], atol=.07)
     assert max(k.move.degrees for k in kills) < 5
+    assert len(r["fired"]) == 2 and all(a < t < b + .3 and b - a < 1 for (a, b), t in zip(r["fired"], (4.875, 10.875)))
     assert os.listdir(place.work) == []
+
+
+def test_the_walk_between_two_fights_is_left_out(tmp_path, place):
+    """第 5 秒和第 27 秒各一杀，中间只开过一枪没打中人：打完 2 秒就剪，下次开枪前 2 秒接上"""
+    p = fake.recording(str(tmp_path / "Valorant 2026.01.08 jett 2k.mp4"), 34, [5.0, 27.0], gun="vandal",
+                       shots=[4.875, 15.0, 25.0, 26.875])
+    r, _ = scan.load(p, place.store, place.work)
+    (clip,), _, _, _ = highlights.plan(r, True, place.conf)
+    (a, b), (c, d) = clip.segs
+    assert a == 0 and 6.8 < b < 7.6 and 22.4 < c < 23.1 and 33 <= d < 33.4
 
 
 def test_how_many_were_alive_before_each_kill(tmp_path, place):

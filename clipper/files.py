@@ -16,7 +16,7 @@ DEFAULTS = {
     "output": "Highlights",         # 成品放哪儿：录像文件夹里的一个文件夹名，或者完整路径
     "store": "_scan",               # 识别结果放哪儿：这个程序旁边的一个文件夹名，或者完整路径
     "skip_words": ["teammate", "friend"],                   # 名字里带这些词的不剪（队友、朋友的，或者哪个录像不想剪）
-    "timing": {},                   # 每次击杀前后留几秒，见 cutter.TIMING
+    "timing": {},                   # 每次击杀前后留几秒这些，见 cutter.TIMING
     # 没改过名的录像里，哪些算高光
     "plain_3k": False,              # 一回合 3 杀，但是没有甩枪、连续击杀这些的，要不要剪
     "flick_degrees": 20,            # 开枪前准星甩多少度以上，都算甩枪
