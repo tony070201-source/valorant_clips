@@ -86,9 +86,10 @@ def title(name, i, n):
     return "%s (%d of %d)" % (name, i, n) if n > 1 else name
 
 
-def called(name, i, clips, named):
-    """第 i 个成品的文件名，从 1 数起"""
-    return "%s - %s.mp4" % (title(name, i, len(clips)), "highlight" if named and len(clips) == 1 else pick.label(clips[i - 1].found))
+def called(name, i, clips):
+    """第 i 个成品的文件名，从 1 数起。名字里只有日期和时间、看不出是什么的，后面写上是哪种高光；剪出几个的也写，好分得清"""
+    plain = len(clips) == 1 and not files.UNNAMED.search(name)
+    return "%s - %s.mp4" % (title(name, i, len(clips)), "highlight" if plain else pick.label(clips[i - 1].found))
 
 
 def made(out):
@@ -191,7 +192,7 @@ def tidy(path, named, job):
     返回 (分了几个, 现在移不动的有几个, 留在外面的有几个)"""
     name, r = scan.stem(path), scan.stored(path, job.store)
     have, clips, names, n = finished(name, job.out), plan(r, named, job.conf)[0] if r else [], folders.known(job.store), [0, 0, 0]
-    want = {os.path.normcase(called(name, i, clips, named)): c.found for i, c in enumerate(clips, 1)}
+    want = {os.path.normcase(called(name, i, clips)): c.found for i, c in enumerate(clips, 1)}
     for f in have:
         if os.path.dirname(f):
             continue
@@ -220,7 +221,7 @@ def do_one(path, named, job):
     done, wrong, note, hard, down = [], [], "", [], dict(cutter.TIMING, **job.conf["timing"])["fade"]
     there, names = made(job.out), folders.known(job.store)
     for i, (found, segs) in enumerate(clips, 1):
-        one, file = title(name, i, len(clips)), called(name, i, clips, named)
+        one, file = title(name, i, len(clips)), called(name, i, clips)
         old = there.get(os.path.normcase(file))                # 上次剪完这一个就关掉了
         dst = os.path.join(job.out, old or os.path.join(folders.place(r, named, found, len(clips) == 1, names, job.conf), file))
         done.append(dst)

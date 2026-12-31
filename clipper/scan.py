@@ -249,11 +249,12 @@ def missing(r, meta):
 
 
 def stored(path, store, old=False):
-    """存好的识别结果。没有、或者是旧办法认的，返回 None。old：旧的也行"""
+    """存好的识别结果。没有、或者是旧办法认的，返回 None。old：旧的也行。
+    录像改了名，把这里的文件也改成一样的名字就还能用，所以叫什么看录像，不看里面写的"""
     try:
         with open(os.path.join(store, stem(path) + ".json"), encoding="utf-8") as f:
             r = json.load(f)
-        return r if (old or r["recogniser"] == RECOGNISER) and r["size"] == os.path.getsize(path) else None
+        return dict(r, name=stem(path)) if (old or r["recogniser"] == RECOGNISER) and r["size"] == os.path.getsize(path) else None
     except (OSError, ValueError, KeyError):
         return None
 
@@ -288,6 +289,7 @@ def load(path, store, work, keep=False):
                 save(packed, lambda dst: zip_up(tmp, dst))
             r = recognise(tmp)
         waits(path, r)
+        r["name"] = name                                     # 存小图的时候录像可能叫别的名字
         r["loud"], r["talk"] = voice.listen(path)
         save(saved, lambda dst: write_json(r, dst))
         return r, did

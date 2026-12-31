@@ -90,6 +90,19 @@ def test_saved_results_are_used_again(tap, place, monkeypatch):
     assert scan.load(tap, place.store, place.work)[1] == "用存好的结果"
 
 
+def test_saved_results_go_with_a_new_name(tap, place, tmp_path, monkeypatch):
+    """录像改了名，存着的结果和小图也改成一样的名字，就不用再读原片。里面写着的旧名字不算数"""
+    first, _ = scan.load(tap, place.store, place.work, keep=True)
+    new = str(shutil.copy(tap, tmp_path / "another name.mp4"))
+    for e in (".json", ".zip"):
+        os.rename(os.path.join(place.store, scan.stem(tap) + e), os.path.join(place.store, "another name" + e))
+    monkeypatch.setattr(scan, "watch", None)                  # 从这里起再去读原片就会报错
+    assert scan.load(new, place.store, place.work) == (dict(first, name="another name"), "用存好的结果")
+    monkeypatch.setattr(scan, "RECOGNISER", scan.RECOGNISER + 1)
+    again, did = scan.load(new, place.store, place.work)
+    assert did == "从扫描的小图里认" and again["name"] == "another name"
+
+
 def test_reads_the_recording_again_when_the_pictures_are_not_enough(tap, place, monkeypatch):
     """当初没认出来的击杀，留着的小图里没有它前后那两秒：回去读原片，小图也换成新的"""
     first, _ = scan.load(tap, place.store, place.work, keep=True)

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """找录像、读本机设置，以及在会被别的软件占用的文件夹里安全地存文件。"""
+import csv
 import json
 import os
 import re
@@ -47,13 +48,27 @@ def settings():
     return conf
 
 
-def collect(bases, skip_words):
-    """bases 是放录像的几个文件夹。返回 (改过名的, 没改过名的, 名字里有 skip_words 的)，都是完整路径。
+def given(store):
+    """用脚本批量起的名字，写在 store 里的 names.csv：第一行是标题，下面一行一个录像，原来的名字、现在的名字。没有就是空的"""
+    try:
+        with open(os.path.join(store, "names.csv"), encoding="utf-8-sig", errors="replace", newline="") as f:
+            return {r[1].strip().lower() for r in list(csv.reader(f))[1:] if len(r) > 1}
+    except FileNotFoundError:
+        return set()
+
+
+def automatic(name, scripted=()):
+    """这个文件名是不是自己起的：录像软件起的（里面有日期和时间）、脚本起的（在 given() 里）都不是，要从录像里挑高光"""
+    return bool(UNNAMED.search(name)) or re.sub(r"\.mp4$", "", name.lower()) in scripted
+
+
+def collect(bases, skip_words, scripted=()):
+    """bases 是放录像的几个文件夹，scripted 是 given()。返回 (改过名的, 没改过名的, 名字里有 skip_words 的)，都是完整路径。
     同一个录像几个文件夹里都有，只算第一个。"""
     named, unnamed, skipped, seen = [], [], [], set()
     for folder in [os.path.join(b, sub) for b in bases for sub in ("Valorant", "")]:
         for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
-            p, low, raw = os.path.join(folder, n), n.lower(), bool(UNNAMED.search(n))
+            p, low, raw = os.path.join(folder, n), n.lower(), automatic(n, scripted)
             if not low.endswith(".mp4") or not os.path.isfile(p) or low in seen:
                 continue
             if not low.startswith("valorant") if raw else os.path.basename(folder) != "Valorant":
