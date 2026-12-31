@@ -72,7 +72,7 @@ def plan(r, named, conf):
     kills = [scan.unpack(k) for k in r["kills"]]
     found = pick.scenes(r["name"], named, kills, r["changes"], conf, r["won"], damaged)
     rounds = dict(zip(r["changes"], r["until"]))                # 没有回合的模式是空的
-    back = {} if r["won"] is None else comebacks([k.time for k in kills], r["deaths"])           # 没有回合的，死了都会重生
+    back = {} if r["won"] is None else comebacks([k.time for k in kills if k.gun], r["deaths"])  # 没有回合的，死了都会重生；死后技能打死的，人没活过来
     clips = [Clip(one, cutter.segments([([k.time for k in s.kills], s.short, pick.whole(
         s, r["held"], timing, rounds, r["deaths"], r["won"] or ())) for s in one],
         keys, r["info"]["end"], rounds, damaged, timing, r["deaths"], r["won"] or (), r["fired"], r["talk"],

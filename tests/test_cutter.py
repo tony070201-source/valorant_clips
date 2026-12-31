@@ -709,8 +709,8 @@ def test_coming_back_is_only_for_modes_with_rounds(place):
     """死斗里死了都会重生，跟大招没关系：照样从击杀以前 6 秒开始"""
     r = dict(name="jett 2k", kills=[scan.pack(Kill(t)) for t in (30.0, 32.0)], changes=[], won=[], until=[], away=[], deaths=[22.0], held=[],
              fired=[], talk=[], loud=[], cast=[], reloads=[], keys=KEYS, dts=KEYS, damaged=[], holes=[], start=0.0, info=dict(end=80.0))
-    for won, start in ([], 16.0), (None, 24.0):
-        (c,), _, _, _ = highlights.plan(dict(r, won=won), True, place.conf)
+    for won, gun, start in ([], "vandal", 16.0), (None, "vandal", 24.0), ([], "", 24.0):          # 死后技能打死的，人还是死的
+        (c,), _, _, _ = highlights.plan(dict(r, won=won, kills=[dict(k, gun=gun) for k in r["kills"]]), True, place.conf)
         assert c.segs == [[start, 38.0]]
 
 
